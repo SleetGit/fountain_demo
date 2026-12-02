@@ -19,7 +19,7 @@
 | 6 | **WS2812 灯带** | TIM1_CH1 PWM + DMA 合成 800 kHz 单总线时序，30 颗 GRB | ⚠️ 驱动就绪，主循环未调用 |
 | 7 | **水泵控制** | TB6612FNG + TIM3_CH1(PA6) 20 kHz PWM，单方向启停与调速 | ✅ 驱动就绪（循环演示默认关） |
 | 8 | **蓝牙串口**（预留） | USART2：PA2=TX / PA3=RX，9600 8N1 | 🕓 只配了外设，未写收发 |
-| 9 | **4×4 矩阵键盘**（预留） | PB3/PB4/PB5/PB8 = 行（输出）；PA4/PA5/PA7/PA15 = 列（输入+上拉） | 🕓 只配了 GPIO，未写扫描 |
+| 9 | **4×4 矩阵键盘**（预留） | PB3/PB4/PB5/PB8 = 行（输出）；PA9/PA10/PA11/PA12 = 列（输入+上拉），列是连续 4 位 | 🕓 只配了 GPIO，未写扫描 |
 
 > 第 6 项：`WS2812_Updata()` 已实现但 `run()` 里没有调用，所以灯带一直停在上次锁存的颜色。
 > 要启用只要在 `run()` 开头加一行 `WS2812_Updata();`（注意每次执行约 1 ms，别丢进主循环里反复发，只发一次就挪进 `user_main_init()`）。
@@ -96,13 +96,13 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 | **PA0** | ADC1_IN0，模拟输入 | `VOLT_ADC` | 电压采样，0–3.3 V，满量程 4095 |
 | **PA2** | USART2_TX，AF 推挽 | `BT_TX` | 蓝牙模块 **RXD**（交叉）；9600 8N1 |
 | **PA3** | USART2_RX，浮空输入 | `BT_RX` | 蓝牙模块 **TXD**（交叉）；9600 8N1 |
-| **PA4** | GPIO 输入，上拉 | `KEY_COL1` | 矩阵键盘 列 1 |
-| **PA5** | GPIO 输入，上拉 | `KEY_COL2` | 矩阵键盘 列 2 |
 | **PA6** | TIM3_CH1，AF 推挽 | `TB6612_PWMA` | 20 kHz PWM，占空比调速 |
-| **PA7** | GPIO 输入，上拉 | `KEY_COL3` | 矩阵键盘 列 3 |
 | **PA8** | TIM1_CH1，AF 推挽 | `WS2812_DIN` | 800 kHz PWM 合成单总线时序 |
+| **PA9** | GPIO 输入，上拉 | `KEY_COL1` | 矩阵键盘 列 1 |
+| **PA10** | GPIO 输入，上拉 | `KEY_COL2` | 矩阵键盘 列 2 |
+| **PA11** | GPIO 输入，上拉 | `KEY_COL3` | 矩阵键盘 列 3（USB_DM，不用 USB 时可占用） |
+| **PA12** | GPIO 输入，上拉 | `KEY_COL4` | 矩阵键盘 列 4（USB_DP，同上） |
 | **PA13 / PA14** | SWD | — | ST-Link / DAP-Link |
-| **PA15** | GPIO 输入，上拉 | `KEY_COL4` | 矩阵键盘 列 4（JTDI，见下方说明） |
 | **PB0** | GPIO 推挽输出 | `DS1302_CE` | 复位/片选 |
 | **PB1** | GPIO 推挽输出 | `DS1302_SCLK` | 约 30 kHz（每 bit 3 段 × `DS1302_HALF_US = 10 µs`） |
 | **PB3** | GPIO 推挽输出 | `KEY_ROW1` | 矩阵键盘 行 1（JTDO，见下方说明） |
@@ -118,12 +118,19 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 | **PC13** | GPIO 推挽输出 | `LED_STATUS` | 板载 LED（低电平点亮），200 ms 翻转 |
 | **PD0 / PD1** | HSE 8 MHz 晶振 | — | 系统时钟源，PLL×9 = 72 MHz |
 
+> **键盘为什么这样分**：4 列放在 **PA9–PA12（连续 4 位）**，读列只要一句
+> `(GPIOA->IDR >> 9) & 0x0F` 就拿到 4 列电平；4 行在 PB3/PB4/PB5/PB8，
+> 用 `BSRR/BRR` 加掩码 `0x0139` 一次写完全部行。不用再一个引脚一个引脚地判断。
+>
+> **PA4 / PA5 / PA7 / PA15 现在空着**，留给后续扩展。
+>
 > 所有引脚都在 **CubeMX 里配置**（`fountain_demo.ioc`），`Core/Inc/main.h` 里会自动生成
 > `KEY_ROW1_Pin` / `KEY_COL1_GPIO_Port` 这类宏。TIM3（PWM）与 USART2 由
 > `MX_TIM3_Init()` / `MX_USART2_UART_Init()` 初始化，GPIO 分组由 `MX_GPIO_Init()` 完成。
 >
-> **PA15 / PB3 / PB4 是 JTAG 引脚**，`HAL_MspInit()` 里的 `__HAL_AFIO_REMAP_SWJ_NOJTAG()`
-> 已经把它们释放成普通 GPIO（SWD 仍可用，PA13/PA14 不受影响）。
+> **PB3 / PB4 是 JTAG 引脚**（JTDO / NJTRST），`HAL_MspInit()` 里的
+> `__HAL_AFIO_REMAP_SWJ_NOJTAG()` 已经把它们释放成普通 GPIO（SWD 仍可用，PA13/PA14 不受影响）。
+
 >
 > **蓝牙与矩阵键盘目前是"预留"状态**：`huart2` 和 8 个键盘脚都配好了，但还没写收发/扫描代码。
 > 串口参数 9600 8N1（HC-05/06、JDY-31、HM-10 出厂默认值），改波特率在 CubeMX 的 USART2 里调。

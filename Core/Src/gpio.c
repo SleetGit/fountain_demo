@@ -65,12 +65,6 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LED_STATUS_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : KEY_COL1_Pin KEY_COL2_Pin KEY_COL3_Pin KEY_COL4_Pin */
-  GPIO_InitStruct.Pin = KEY_COL1_Pin|KEY_COL2_Pin|KEY_COL3_Pin|KEY_COL4_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
   /*Configure GPIO pins : DS1302_CE_Pin DS1302_SCLK_Pin DS1302_DAT_Pin TB6612_AIN1_Pin
                            TB6612_AIN2_Pin TB6612_STBY_Pin KEY_ROW1_Pin KEY_ROW2_Pin
                            KEY_ROW3_Pin KEY_ROW4_Pin */
@@ -81,6 +75,12 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : KEY_COL1_Pin KEY_COL2_Pin KEY_COL3_Pin KEY_COL4_Pin */
+  GPIO_InitStruct.Pin = KEY_COL1_Pin|KEY_COL2_Pin|KEY_COL3_Pin|KEY_COL4_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : LIGHT_IN_Pin */
   GPIO_InitStruct.Pin = LIGHT_IN_Pin;
