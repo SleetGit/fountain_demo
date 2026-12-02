@@ -19,7 +19,7 @@
 | 6 | **WS2812 灯带** | TIM1_CH1 PWM + DMA 合成 800 kHz 单总线时序，30 颗 GRB | ⚠️ 驱动就绪，主循环未调用 |
 | 7 | **水泵控制** | TB6612FNG + TIM3_CH1(PA6) 20 kHz PWM，单方向启停与调速 | ✅ 驱动就绪（循环演示默认关） |
 | 8 | **串口收发** | USART2：PA2=TX / PA3=RX，**115200 8N1**；发送走 DMA、接收走 DMA + 空闲中断，全程非阻塞 | ✅ 驱动就绪 |
-| 9 | **4×4 矩阵键盘**（预留） | PB0–PB3 = 行（输出）、PB4–PB7 = 列（输入+上拉），全在 GPIOB 同一端口的低/高半字节 | 🕓 只配了 GPIO，未写扫描 |
+| 9 | **4×4 矩阵键盘** | PB0–PB3 = 行（输出）、PB4–PB7 = 列（输入+上拉）；10 ms 扫描 + 20 ms 消抖，键值 **1–16** | ✅ 驱动就绪 |
 
 > 第 6 项：`WS2812_Updata()` 已实现但 `run()` 里没有调用，所以灯带一直停在上次锁存的颜色。
 > 要启用只要在 `run()` 开头加一行 `WS2812_Updata();`（注意每次执行约 1 ms，别丢进主循环里反复发，只发一次就挪进 `user_main_init()`）。
@@ -37,6 +37,11 @@ PA8 ──TIM1_CH1 PWM──▶ DMA1_CH2 ──▶ WS2812 ×30 ◀── WS2812_
                                                                                           │
 PA2/PA3 ──USART2 115200──▶ DMA1_CH7 发送 ◀── flag_500ms（TIM4 500ms）── BT_Printf()
                        ◀── DMA1_CH6 接收 + 空闲中断 ──▶ BT_Read() ──▶ 回显
+
+PB0–PB3 行 / PB4–PB7 列 ──逐行拉低读列──▶ Keypad_ScanTask()（TIM4 10ms）
+                                            │ 20ms 消抖
+                                            ▼
+                              Keypad_GetKey() ──▶ 键值 1~16 ──▶ BT_Printf("KEY n")
 ```
 
 ---
@@ -98,8 +103,8 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 |---|---|---|---|
 | **PA0** | ADC1_IN0，模拟输入 | `VOLT_ADC` | 电压采样，0–3.3 V，满量程 4095 |
 | **PA1** | GPIO 输入（无上下拉） | `LIGHT_IN` | 光强 / 开关量，见下方注意事项 |
-| **PA2** | USART2_TX，AF 推挽 | `BT_TX` | 蓝牙模块 **RXD**（交叉）；9600 8N1 |
-| **PA3** | USART2_RX，浮空输入 | `BT_RX` | 蓝牙模块 **TXD**（交叉）；9600 8N1 |
+| **PA2** | USART2_TX，AF 推挽 | `BT_TX` | 蓝牙 / USB-TTL 的 **RXD**（交叉）；115200 8N1 |
+| **PA3** | USART2_RX，浮空输入 | `BT_RX` | 蓝牙 / USB-TTL 的 **TXD**（交叉）；115200 8N1 |
 | **PA4** | GPIO 推挽输出 | `DS1302_CE` | 复位/片选 |
 | **PA5** | GPIO 推挽输出 | `DS1302_SCLK` | 约 30 kHz（每 bit 3 段 × `DS1302_HALF_US = 10 µs`） |
 | **PA6** | TIM3_CH1，AF 推挽 | `TB6612_PWMA` | 20 kHz PWM，占空比调速 |
@@ -144,10 +149,8 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 > 所有引脚都在 **CubeMX 里配置**（`fountain_demo.ioc`），`Core/Inc/main.h` 里会自动生成
 > `KEY_ROW1_Pin` / `KEY_COL1_GPIO_Port` 这类宏。TIM3（PWM）与 USART2 由
 > `MX_TIM3_Init()` / `MX_USART2_UART_Init()` 初始化，GPIO 分组由 `MX_GPIO_Init()` 完成。
-
 >
-> **蓝牙与矩阵键盘目前是"预留"状态**：`huart2` 和 8 个键盘脚都配好了，但还没写收发/扫描代码。
-> 串口参数 9600 8N1（HC-05/06、JDY-31、HM-10 出厂默认值），改波特率在 CubeMX 的 USART2 里调。
+> 串口（第 4 章）与矩阵键盘（第 5 章）的收发/扫描代码都写好了，对应 `BT_uart/` 和 `Keypad4x4/`。
 
 ### DS1302 的外部元件
 
@@ -317,7 +320,97 @@ if (n > 0) { /* 处理这一帧 */ }
 
 ---
 
-## 5. 修改时间：两步烧录法
+## 5. 矩阵键盘（4×4）
+
+### 5.1 硬件与扫描方式
+
+| 项 | 值 |
+|---|---|
+| 行（输出） | **PB0 / PB1 / PB2 / PB3**，推挽输出 |
+| 列（输入） | **PB4 / PB5 / PB6 / PB7**，内部上拉 |
+| 扫描周期 | 10 ms（TIM4 的 `flag_10ms`） |
+| 消抖 | 连续 2 次扫描（≈20 ms）一致才算稳定 |
+
+行空闲时拉**高**，扫描时把某一行拉**低**；列有内部上拉，所以：
+
+- 没按键 → 4 列都读到 1
+- 某个键按下 → 那一列被行拉低 → 读到 0
+
+```
+          列1   列2   列3   列4
+          PB4   PB5   PB6   PB7
+行1 PB0 ──┼─────┼─────┼─────┼──
+行2 PB1 ──┼─────┼─────┼─────┼──
+行3 PB2 ──┼─────┼─────┼─────┼──
+行4 PB3 ──┼─────┼─────┼─────┼──
+```
+
+### 5.2 键值
+
+从 **1** 开始，共 16 个：
+
+```
+┌────┬────┬────┬────┐
+│  1 │  2 │  3 │  4 │   行1 (PB0)
+├────┼────┼────┼────┤
+│  5 │  6 │  7 │  8 │   行2 (PB1)
+├────┼────┼────┼────┤
+│  9 │ 10 │ 11 │ 12 │   行3 (PB2)
+├────┼────┼────┼────┤
+│ 13 │ 14 │ 15 │ 16 │   行4 (PB3)
+└────┴────┴────┴────┘
+ 列1   列2   列3   列4
+(PB4) (PB5) (PB6) (PB7)
+```
+
+内部就一句：`key = 行号 × 4 + 列号 + 1`。
+
+### 5.3 接口
+
+```c
+void    Keypad_Init(void);        // 复位状态，4 行置空闲电平
+void    Keypad_ScanTask(void);    // 扫一次（每 10 ms 调一次）
+
+uint8_t Keypad_GetKey(void);      // 取一个"新按下"的键 1~16；0 = 队列空
+uint8_t Keypad_GetHoldKey(void);  // 当前按住的键 1~16；0 = 没按
+uint8_t Keypad_IsKeyDown(void);   // 1 = 有键按住
+```
+
+主循环里这样用：
+
+```c
+if (flag_10ms) { flag_10ms = 0; Keypad_ScanTask(); }
+
+uint8_t key = Keypad_GetKey();
+if (key != KEYPAD_KEY_NONE) {        /* 处理 1~16 */ }
+```
+
+> 本工程当前在 `run()` 里把键值直接打到串口：`KEY 7`。
+
+### 5.4 为什么要有事件队列
+
+`Keypad_GetKey()` 取的是**新按下**的键，不是"当前按住的键"。如果只存一个变量，
+主循环某次被 OLED 刷新（约 25 ms）挡住，中间的按键就丢了。
+
+所以驱动内部有个 8 项环形队列：扫描到的按键先入队，主循环慢慢取，**不会丢键**。
+队列满了丢最老的，保证最新按键一定拿得到。
+
+### 5.5 沿用了哪些写法
+
+| 参考对象 | 借了什么 |
+|---|---|
+| `Balance_Car/keypad/button_port/button_port.c` | 引脚描述表 `{GPIOx, GPIO_Pin}` + `HAL_GPIO_ReadPin/WritePin` 的写法 |
+| `library/keypad/matrix/keypad.c` | 逐行扫描 + `tick` 消抖 + `NONE/PRESS/HOLD/RELEASE` 状态机 |
+| CubeMX | 引脚宏（`KEY_ROW1_Pin` 等），改引脚只要重新生成，驱动里不用动 |
+
+> 引脚排布（行 PB0–PB3、列 PB4–PB7，同一端口的高低半字节）其实允许
+> 直接用 `(GPIOB->IDR >> 4) & 0x0F` 一次读完 4 列。这里仍然按 HAL 逐脚读，
+> 是为了和 Balance_Car / calendar 的写法保持一致——每 10 ms 读 16 次引脚只占约 0.02% CPU，
+> 没必要为这点性能牺牲可读性。
+
+---
+
+## 6. 修改时间：两步烧录法
 
 本工程不在运行时改时间，而是把时间"烧"进芯片，之后让 DS1302 自己走。
 
@@ -350,7 +443,7 @@ rtc_status = DS1302_GetTime(&now_time);   // 再把芯片里的真实时间读�
 
 ---
 
-## 6. 软件结构
+## 7. 软件结构
 
 ```
 fountain_demo/
@@ -370,6 +463,9 @@ fountain_demo/
 ├─ BT_uart/                   ★ 串口收发（USART2，DMA 收发）
 │  ├─ BT_uart.c               发送缓冲 + 接收帧缓存 + HAL 三个回调
 │  └─ BT_uart.h               接口与缓冲尺寸宏
+├─ Keypad4x4/                 ★ 4×4 矩阵键盘
+│  ├─ Keypad4x4.c             引脚表 + 逐行扫描 + 消抖状态机 + 事件队列
+│  └─ Keypad4x4.h             键值 1–16 定义、扫描/消抖参数、接口
 ├─ WS2812/
 │  ├─ WS2812.c                SetColor 拼占空比数组 / Show 启 DMA
 │  └─ WS2812.h                时序常量 Hight_Data=64、Low_Data=36、Reste_Data=80、Led_Num=30
@@ -397,10 +493,12 @@ main()                          Core/Src/main.c
      │   ├─ TB6612_Init()                          启动 TIM3_CH1 PWM 并保持停机
      │   ├─ BT_Init()                              挂上 USART2 接收 DMA + 空闲中断
      │   ├─ BT_Printf("=== ready ... ===")          上电发一次（DMA，立即返回）
+     │   ├─ Keypad_Init()                          4 行置空闲电平
      │   ├─ HAL_ADCEx_Calibration_Start(&hadc1)    ADC 自校准
      │   └─ HAL_ADC_Start_DMA(&hadc1, buf, 64)     ADC 连续转换 + 循环 DMA
      └─ while(1) run()
          ├─ flag_1s    ? → DS1302_GetTime()        每秒同步一次 RTC
+         ├─ flag_10ms  ? → Keypad_ScanTask()       逐行扫描 + 20 ms 消抖
          ├─ flag_100ms ? → OLED_Updata()           清 GRAM → 画四行 → 分页刷新
          │               → pump_100ms_tick()       水泵循环状态机（PUMP_CYCLE_DEMO=1 时才有效）
          │    ├─ OLED_Updata_Voltage()   Voltage:3.30
@@ -408,6 +506,7 @@ main()                          Core/Src/main.c
          │    ├─ OLED_Updata_Date()      Date:26-11-24
          │    └─ OLED_Updata_Time()      Time:18:05:30（含状态码）
          ├─ flag_500ms ? → BT_Printf(时间/电压/光强) 500 ms 一帧，DMA 发送不阻塞
+         ├─ Keypad_GetKey() ? → BT_Printf("KEY n")  键盘事件 1~16
          └─ BT_Read()  ? → BT_Printf("RX(n): ...")  收到什么回什么
 ```
 
@@ -419,9 +518,9 @@ main()                          Core/Src/main.c
 
 ---
 
-## 7. 关键参数
+## 8. 关键参数
 
-### 7.1 系统节拍（TIM4，1 ms）
+### 8.1 系统节拍（TIM4，1 ms）
 
 | 计数时钟 | 中断周期 |
 |---|---|
@@ -429,7 +528,7 @@ main()                          Core/Src/main.c
 
 | 条件 | 动作 |
 |---|---|
-| `tick % 10 == 0` | 扫一遍 64 点缓冲区，刷新窗口峰值 `max_adc_2s` |
+| `tick % 10 == 0` | 扫一遍 64 点缓冲区刷新峰值；置 `flag_10ms` → 主循环扫键盘 |
 | `tick % 50 == 0` | 读 PA1 → `light` |
 | `tick % 100 == 0` | 置 `flag_100ms` → 主循环刷屏 + 推进水泵状态机 |
 | `tick % 200 == 0` | 翻转 PC13 |
@@ -437,7 +536,7 @@ main()                          Core/Src/main.c
 | `tick % 1000 == 0` | `voltage_mv = max × 3300 / 4095`，清零峰值，置 `flag_1s` |
 | `tick >= 2000` | 计数归零（防溢出，同时固定取模循环点） |
 
-### 7.2 ADC
+### 8.2 ADC
 
 | 项 | 计算 | 结果 |
 |---|---|---|
@@ -447,7 +546,7 @@ main()                          Core/Src/main.c
 
 所以 `% 10` 那段实际是：每 10 ms 扫一次缓冲，每次只看到最近 363 µs 的 64 个样本，一秒下来约抽检 3.6% 的时间。对缓慢变化的电源电压够用，很窄的尖峰会漏。
 
-### 7.3 WS2812 时序合成
+### 8.3 WS2812 时序合成
 
 | 量 | 计算 | 结果 |
 |---|---|---|
@@ -463,7 +562,7 @@ main()                          Core/Src/main.c
 
 ---
 
-## 8. 已知问题
+## 9. 已知问题
 
 按影响排序，🔴 建议优先处理。
 
@@ -489,7 +588,7 @@ main()                          Core/Src/main.c
 
 ---
 
-## 9. 构建与烧录
+## 10. 构建与烧录
 
 ```powershell
 cd fountain_demo
@@ -509,7 +608,7 @@ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg `
 
 ---
 
-## 10. 后续可加的功能
+## 11. 后续可加的功能
 
 - [ ] 灯带做成真正的"喷泉"效果：呼吸 / 流水 / 随电压亮度映射
 - [ ] ADC 采两路（电压 + 电流）做功率显示

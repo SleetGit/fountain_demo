@@ -85,6 +85,7 @@ target_sources(${PROJECT_NAME}.elf
         ${CMAKE_CURRENT_SOURCE_DIR}/DS1302/DS1302.c
         ${CMAKE_CURRENT_SOURCE_DIR}/TB6612/TB6612.c
         ${CMAKE_CURRENT_SOURCE_DIR}/BT_uart/BT_uart.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/Keypad4x4/Keypad4x4.c
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/delay/delay.h
         ${CMAKE_CURRENT_SOURCE_DIR}/user_main/user_main.h
@@ -95,6 +96,7 @@ target_sources(${PROJECT_NAME}.elf
         ${CMAKE_CURRENT_SOURCE_DIR}/DS1302/DS1302.h
         ${CMAKE_CURRENT_SOURCE_DIR}/TB6612/TB6612.h
         ${CMAKE_CURRENT_SOURCE_DIR}/BT_uart/BT_uart.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/Keypad4x4/Keypad4x4.h
 )
 
 target_include_directories(${PROJECT_NAME}.elf
@@ -107,6 +109,7 @@ target_include_directories(${PROJECT_NAME}.elf
         ${CMAKE_CURRENT_SOURCE_DIR}/DS1302
         ${CMAKE_CURRENT_SOURCE_DIR}/TB6612
         ${CMAKE_CURRENT_SOURCE_DIR}/BT_uart
+        ${CMAKE_CURRENT_SOURCE_DIR}/Keypad4x4
 )
 
 target_link_options(${PROJECT_NAME}.elf PRIVATE

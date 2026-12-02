@@ -14,6 +14,7 @@
 #include "DS1302.h"
 #include "TB6612.h"
 #include "BT_uart.h"
+#include "Keypad4x4.h"
 
 #define ADC_BUFFER_SIZE 64
 
@@ -29,6 +30,7 @@ DS1302_Time_t now_time = {2026, 11, 24, 2, 23, 44, 0};
 volatile uint8_t flag_1s = 0;                          // 1 秒到点标志（中断里置位，主循环清零）
 volatile uint8_t flag_100ms = 0;                       // 100 ms 到点标志（中断里置位，主循环清零）
 volatile uint8_t flag_500ms = 0;                       // 500 ms 到点标志（串口上报用）
+volatile uint8_t flag_10ms = 0;                        // 10 ms 到点标志（键盘扫描用）
 
 /* 串口上报周期：TIM4 的 1 ms 节拍数到 500 就置一次 flag_500ms */
 #define UART_REPORT_MS   500u
@@ -147,6 +149,20 @@ void run()
                          (unsigned long) BT_RxFrames());
     }
 
+    /* 键盘：TIM4 每 10 ms 置一次 flag_10ms，扫一次（内部含 20 ms 消抖） */
+    if (flag_10ms == 1) {
+        flag_10ms = 0;
+        Keypad_ScanTask();
+    }
+
+    /* 键盘事件：取到"新按下的键"就通过串口报一下（1~16） */
+    {
+        uint8_t key = Keypad_GetKey();
+        if (key != KEYPAD_KEY_NONE) {
+            (void) BT_Printf("KEY %u\r\n", (unsigned) key);
+        }
+    }
+
     /* 串口接收：收到什么就回什么（同样走 DMA，不阻塞） */
     {
         uint8_t  rx[BT_RX_DMA_SIZE];
@@ -260,6 +276,9 @@ void user_main_init()
      * 之后再发要等上一帧发完（DMA），否则 BT_Printf 返回 1 丢弃。 */
     (void) BT_Printf("\r\n=== fountain_demo ready | USART2 115200 8N1 | PA2=TX PA3=RX ===\r\n");
 
+    // ---------------- 4×4 矩阵键盘 ----------------
+    Keypad_Init();                 // 行置空闲电平；扫描由 flag_10ms 驱动
+
     HAL_ADCEx_Calibration_Start(&hadc1);
     HAL_ADC_Start_DMA(&hadc1, (uint32_t *) adc_dma_buffer, ADC_BUFFER_SIZE);
 }
@@ -275,6 +294,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                     max_adc_2s = adc_dma_buffer[i];
                 }
             }
+            flag_10ms = 1;         // 键盘扫描 10 ms 一拍
         }
 
         if (TIM4_tick_ms % 50 == 0) {
