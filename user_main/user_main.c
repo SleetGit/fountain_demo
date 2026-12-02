@@ -242,7 +242,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
 
         if (TIM4_tick_ms % 50 == 0) {
-            if (HAL_GPIO_ReadPin(GPIOB,GPIO_PIN_9) == GPIO_PIN_SET) {
+            if (HAL_GPIO_ReadPin(LIGHT_IN_GPIO_Port, LIGHT_IN_Pin) == GPIO_PIN_SET) {
                 light = 1;
             } else {
                 light = 0;

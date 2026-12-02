@@ -210,14 +210,18 @@ void DS1302_Init(void)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
 
-    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();      // CE / SCLK / DAT 都在 GPIOA
 
-    // CE 和 SCLK 一直是输出
-    GPIO_InitStruct.Pin   = DS1302_CE_PIN | DS1302_SCLK_PIN;
+    // CE 和 SCLK 一直是输出（分两次配，将来某个脚挪到别的端口也不用改这里）
     GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
     GPIO_InitStruct.Pull  = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+    GPIO_InitStruct.Pin = DS1302_CE_PIN;
+    HAL_GPIO_Init(DS1302_CE_PORT, &GPIO_InitStruct);
+
+    GPIO_InitStruct.Pin = DS1302_SCLK_PIN;
+    HAL_GPIO_Init(DS1302_SCLK_PORT, &GPIO_InitStruct);
 
     DS1302_CE_L();
     DS1302_SCLK_L();

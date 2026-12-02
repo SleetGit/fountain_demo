@@ -39,29 +39,29 @@ void OLED_I2C_Recover(void)
 
     HAL_I2C_DeInit(&WHICH_I2C);
 
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    gpio.Pin   = GPIO_PIN_6 | GPIO_PIN_7;      // PB6=SCL, PB7=SDA
+    __HAL_RCC_GPIOB_CLK_ENABLE();              // I2C1 = PB8(SCL) / PB9(SDA)
+    gpio.Pin   = OLED_SCL_Pin | OLED_SDA_Pin;
     gpio.Mode  = GPIO_MODE_OUTPUT_OD;          // 开漏，靠外部/内部上拉拉高
     gpio.Pull  = GPIO_PULLUP;
     gpio.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOB, &gpio);
+    HAL_GPIO_Init(OLED_SCL_GPIO_Port, &gpio);
 
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET);   // 释放 SDA
+    HAL_GPIO_WritePin(OLED_SDA_GPIO_Port, OLED_SDA_Pin, GPIO_PIN_SET);   // 释放 SDA
 
     for (i = 0; i < 9; i++) {                  // 9 个 SCL 时钟
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(OLED_SCL_GPIO_Port, OLED_SCL_Pin, GPIO_PIN_RESET);
         oled_short_delay();
-        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(OLED_SCL_GPIO_Port, OLED_SCL_Pin, GPIO_PIN_SET);
         oled_short_delay();
     }
 
     // 手工 STOP：SCL 高电平期间 SDA 由低变高
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(OLED_SCL_GPIO_Port, OLED_SCL_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(OLED_SDA_GPIO_Port, OLED_SDA_Pin, GPIO_PIN_RESET);
     oled_short_delay();
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(OLED_SCL_GPIO_Port, OLED_SCL_Pin, GPIO_PIN_SET);
     oled_short_delay();
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(OLED_SDA_GPIO_Port, OLED_SDA_Pin, GPIO_PIN_SET);
     oled_short_delay();
 
     MX_I2C1_Init();                            // 恢复 AF_OD 与 400 kHz
