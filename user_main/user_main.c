@@ -13,6 +13,7 @@
 #include "WS2812.h"
 #include "DS1302.h"
 #include "TB6612.h"
+#include "BT_uart.h"
 
 #define ADC_BUFFER_SIZE 64
 
@@ -27,6 +28,10 @@ uint32_t light = 0;
 DS1302_Time_t now_time = {2026, 11, 24, 2, 23, 44, 0};
 volatile uint8_t flag_1s = 0;                          // 1 秒到点标志（中断里置位，主循环清零）
 volatile uint8_t flag_100ms = 0;                       // 100 ms 到点标志（中断里置位，主循环清零）
+volatile uint8_t flag_500ms = 0;                       // 500 ms 到点标志（串口上报用）
+
+/* 串口上报周期：TIM4 的 1 ms 节拍数到 500 就置一次 flag_500ms */
+#define UART_REPORT_MS   500u
 uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR_UNSTABLE / DS1302_ERR_BAD_BCD
 
 /* ---------------- 【改时间就用这里，两步走】 ----------------
@@ -126,6 +131,31 @@ void run()
         OLED_Updata();          // 先刷屏，再动电机
         pump_100ms_tick();
     }
+
+    /* 串口：TIM4 每 500 ms 置一次 flag_500ms，这里投递一帧状态。
+     * BT_Printf 内部是 DMA 发送，调用即返回；上一帧没发完就直接丢弃，
+     * 所以主循环不会被串口拖慢，OLED 也不会卡。 */
+    if (flag_500ms == 1) {
+        flag_500ms = 0;
+        (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu\r\n",
+                         (unsigned) now_time.hour,
+                         (unsigned) now_time.minute,
+                         (unsigned) now_time.second,
+                         (unsigned) (voltage_mv / 1000u),
+                         (unsigned) (voltage_mv % 1000u),
+                         (unsigned) light,
+                         (unsigned long) BT_RxFrames());
+    }
+
+    /* 串口接收：收到什么就回什么（同样走 DMA，不阻塞） */
+    {
+        uint8_t  rx[BT_RX_DMA_SIZE];
+        uint16_t n = BT_Read(rx, (uint16_t) (sizeof(rx) - 1u));
+        if (n > 0u) {
+            rx[n] = '\0';
+            (void) BT_Printf("RX(%u): %s\r\n", (unsigned) n, (const char *) rx);
+        }
+    }
 }
 /**
  * @brief  更新 WS2812 灯带显示（前 30 颗点亮为绿色）
@@ -224,6 +254,12 @@ void user_main_init()
     // ---------------- 水泵（TB6612，单方向） ----------------
     TB6612_Init();                 // 引脚与 TIM3 由 CubeMX 生成，这里只启 PWM 并保持停机
 
+    // ---------------- 串口（USART2，DMA 收发） ----------------
+    BT_Init();                     // 挂上接收 DMA + 空闲中断
+    /* 上电发一次。此刻 TX 一定空闲，所以这条一定能发出去；
+     * 之后再发要等上一帧发完（DMA），否则 BT_Printf 返回 1 丢弃。 */
+    (void) BT_Printf("\r\n=== fountain_demo ready | USART2 115200 8N1 | PA2=TX PA3=RX ===\r\n");
+
     HAL_ADCEx_Calibration_Start(&hadc1);
     HAL_ADC_Start_DMA(&hadc1, (uint32_t *) adc_dma_buffer, ADC_BUFFER_SIZE);
 }
@@ -251,6 +287,10 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
         if (TIM4_tick_ms % 100 == 0) {
             flag_100ms = 1;        // 刷屏要 ~25 ms 阻塞 I2C，交给主循环做
+        }
+
+        if (TIM4_tick_ms % UART_REPORT_MS == 0) {
+            flag_500ms = 1;        // 串口上报：主循环里 DMA 发送，不阻塞
         }
 
         if (TIM4_tick_ms % 200 == 0) {

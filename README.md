@@ -18,7 +18,7 @@
 | 5 | **运行指示** | PC13 板载 LED，每 200 ms 翻转一次 | ✅ |
 | 6 | **WS2812 灯带** | TIM1_CH1 PWM + DMA 合成 800 kHz 单总线时序，30 颗 GRB | ⚠️ 驱动就绪，主循环未调用 |
 | 7 | **水泵控制** | TB6612FNG + TIM3_CH1(PA6) 20 kHz PWM，单方向启停与调速 | ✅ 驱动就绪（循环演示默认关） |
-| 8 | **蓝牙串口**（预留） | USART2：PA2=TX / PA3=RX，9600 8N1 | 🕓 只配了外设，未写收发 |
+| 8 | **串口收发** | USART2：PA2=TX / PA3=RX，**115200 8N1**；发送走 DMA、接收走 DMA + 空闲中断，全程非阻塞 | ✅ 驱动就绪 |
 | 9 | **4×4 矩阵键盘**（预留） | PB0–PB3 = 行（输出）、PB4–PB7 = 列（输入+上拉），全在 GPIOB 同一端口的低/高半字节 | 🕓 只配了 GPIO，未写扫描 |
 
 > 第 6 项：`WS2812_Updata()` 已实现但 `run()` 里没有调用，所以灯带一直停在上次锁存的颜色。
@@ -34,6 +34,9 @@ PA4/PA5/PA7 ──DS1302──▶ 每秒读一次 ──▶ now_time + rtc_statu
                                                                             run() ──▶ OLED_Updata()
                                                                                           │
 PA8 ──TIM1_CH1 PWM──▶ DMA1_CH2 ──▶ WS2812 ×30 ◀── WS2812_Updata()（当前未被调用）
+                                                                                          │
+PA2/PA3 ──USART2 115200──▶ DMA1_CH7 发送 ◀── flag_500ms（TIM4 500ms）── BT_Printf()
+                       ◀── DMA1_CH6 接收 + 空闲中断 ──▶ BT_Read() ──▶ 回显
 ```
 
 ---
@@ -208,7 +211,113 @@ TB6612_Enable(0);     // STBY 拉低，整路待机
 
 ---
 
-## 4. 修改时间：两步烧录法
+## 4. 串口通信（USART2）
+
+### 4.1 基本情况
+
+| 项 | 值 |
+|---|---|
+| 外设 | USART2（挂 APB1），句柄 `huart2` |
+| 引脚 | **PA2 = TX**，**PA3 = RX** |
+| 参数 | **115200 8N1**，无流控 |
+| 发送 | `HAL_UART_Transmit_DMA()` → DMA1_Channel7 |
+| 接收 | `HAL_UARTEx_ReceiveToIdle_DMA()` → DMA1_Channel6 + USART2 空闲中断 |
+| 中断 | `USART2_IRQn`、`DMA1_Channel6_IRQn`、`DMA1_Channel7_IRQn`，抢占优先级均 0 |
+
+接线（USB-TTL 或蓝牙模块都行，**注意交叉**）：
+
+```
+USB-TTL / 蓝牙模块          STM32F103
+     TXD  ────────────────  PA3 (RX)
+     RXD  ────────────────  PA2 (TX)
+     GND  ────────────────  GND
+```
+
+### 4.2 为什么算"非阻塞"
+
+两个方向都不占主循环：
+
+| 场景 | 做法 | 阻塞时间 |
+|---|---|---|
+| 发送 | 数据拷进 `s_tx_buf` → 启动 DMA → 立即返回 | 只花一次几十字节的拷贝 |
+| 发送时上一帧未完成 | 直接返回 1 丢弃，**不等待** | 0 |
+| 接收 | DMA 后台落数据，总线空闲时才进一次中断 | 0（每帧就几个字节） |
+
+所以串口可以和 OLED（100 ms 刷一帧，其中约 25 ms 是阻塞 I²C）、水泵状态机共存，
+不会互相拖住。
+
+> **发送缓冲的坑**：DMA 发送期间那块内存不能被改写。所以 `BT_Send()` 先把数据
+> 拷进模块内部的静态缓冲，而不是直接把调用者的指针交给 DMA。
+
+### 4.3 怎么判定"收到一帧"
+
+用**空闲中断**：对方发完一串、总线安静 1 个字符时间，就回调一次。
+不需要事先约定长度，也不需要结束符。
+
+```
+PC 发 "hello"
+   └▶ DMA 落 5 字节 ─▶ 总线空闲 ─▶ HAL_UARTEx_RxEventCallback(Size = 5)
+                                        │
+                                  拷进 s_frame，置 s_frame_ready
+                                        │
+主循环 BT_Read() 取走 ─▶ 回显 "RX(5): hello"
+```
+
+HAL 在空闲事件里已经把 DMA 停掉、`RxState` 复位成 READY，所以回调里**必须重新调用一次**
+`HAL_UARTEx_ReceiveToIdle_DMA()`，不然只能收到第一帧。驱动用 `bt_rx_arm()` 封装了这步，
+同时关掉半传输中断——不关的话一帧超过 32 字节会被拆成两次回调。
+
+### 4.4 上电发送 + 500 ms 周期上报
+
+| 时机 | 内容 |
+|---|---|
+| 上电（`user_main_init()`） | `=== fountain_demo ready \| USART2 115200 8N1 \| PA2=TX PA3=RX ===` |
+| 每 500 ms（`flag_500ms`） | `HH:MM:SS V=3.300V L=1 F=12`（时间 / 电压 / 光强 / 累计帧数） |
+| 收到数据时 | 原样回显 `RX(n): ...` |
+
+500 ms 来自 TIM4 的 1 ms 中断：`TIM4_tick_ms % UART_REPORT_MS == 0` 置 `flag_500ms`，
+主循环看到标志就投递一帧——**仍然走 DMA，不阻塞**。
+
+收发实测大概长这样：
+
+```
+=== fountain_demo ready | USART2 115200 8N1 | PA2=TX PA3=RX ===
+23:44:01 V=3.301V L=1 F=0
+23:44:01 V=3.299V L=1 F=0
+23:44:02 V=3.300V L=0 F=0
+RX(5): hello
+```
+
+### 4.5 接口
+
+```c
+void     BT_Init(void);                            // 挂上接收 DMA + 空闲中断
+
+int      BT_Send(const void *data, uint16_t len);  // 0=已发起  1=忙(丢弃)  -1=参数错
+int      BT_Printf(const char *fmt, ...);          // 同上，格式化发送
+
+uint16_t BT_Read(uint8_t *out, uint16_t max);      // 取一帧；0 = 没有新数据
+uint8_t  BT_TxBusy(void);                          // 1 = 上一帧还在发
+uint32_t BT_RxFrames(void);                        // 累计收到的帧数
+```
+
+用法：
+
+```c
+BT_Init();
+BT_Printf("temp=%d\r\n", 25);        // 非阻塞；忙就返回 1（丢一帧，不卡主循环）
+
+uint8_t buf[64];
+uint16_t n = BT_Read(buf, sizeof(buf));
+if (n > 0) { /* 处理这一帧 */ }
+```
+
+> `BT_Printf` 用了 `vsnprintf`，会把 C 库的格式化代码链进来，**FLASH 多占约 3.8 KB**
+>（40932 → 44788 B，62.5% → 68.3%）。以后空间紧张的话，可以改成固定字符串 + 手写数字转换。
+
+---
+
+## 5. 修改时间：两步烧录法
 
 本工程不在运行时改时间，而是把时间"烧"进芯片，之后让 DS1302 自己走。
 
@@ -241,7 +350,7 @@ rtc_status = DS1302_GetTime(&now_time);   // 再把芯片里的真实时间读�
 
 ---
 
-## 5. 软件结构
+## 6. 软件结构
 
 ```
 fountain_demo/
@@ -258,6 +367,9 @@ fountain_demo/
 ├─ TB6612/                    ★ 水泵电机驱动（单方向）
 │  ├─ TB6612.c                方向脚 + TIM3_CH1 PWM，启停/调速/刹车
 │  └─ TB6612.h                引脚宏、20 kHz 参数、接口声明
+├─ BT_uart/                   ★ 串口收发（USART2，DMA 收发）
+│  ├─ BT_uart.c               发送缓冲 + 接收帧缓存 + HAL 三个回调
+│  └─ BT_uart.h               接口与缓冲尺寸宏
 ├─ WS2812/
 │  ├─ WS2812.c                SetColor 拼占空比数组 / Show 启 DMA
 │  └─ WS2812.h                时序常量 Hight_Data=64、Low_Data=36、Reste_Data=80、Led_Num=30
@@ -282,16 +394,21 @@ main()                          Core/Src/main.c
      │   ├─ DS1302_Init()                          自配 PA4/PA5/PA7，不依赖 CubeMX
      │   ├─ DS1302_GetTime(&now_time)              开机先读一次，避免首屏空值
      │   ├─ TB6612_Init()                          启动 TIM3_CH1 PWM 并保持停机
+     │   ├─ TB6612_Init()                          启动 TIM3_CH1 PWM 并保持停机
+     │   ├─ BT_Init()                              挂上 USART2 接收 DMA + 空闲中断
+     │   ├─ BT_Printf("=== ready ... ===")          上电发一次（DMA，立即返回）
      │   ├─ HAL_ADCEx_Calibration_Start(&hadc1)    ADC 自校准
      │   └─ HAL_ADC_Start_DMA(&hadc1, buf, 64)     ADC 连续转换 + 循环 DMA
      └─ while(1) run()
          ├─ flag_1s    ? → DS1302_GetTime()        每秒同步一次 RTC
-         └─ flag_100ms ? → OLED_Updata()           清 GRAM → 画四行 → 分页刷新
-                        → pump_100ms_tick()        水泵循环状态机（PUMP_CYCLE_DEMO=1 时才有效）
-             ├─ OLED_Updata_Voltage()   Voltage:3.30
-             ├─ OLED_Updata_light()     Light:1
-             ├─ OLED_Updata_Date()      Date:26-11-24
-             └─ OLED_Updata_Time()      Time:18:05:30（含状态码）
+         ├─ flag_100ms ? → OLED_Updata()           清 GRAM → 画四行 → 分页刷新
+         │               → pump_100ms_tick()       水泵循环状态机（PUMP_CYCLE_DEMO=1 时才有效）
+         │    ├─ OLED_Updata_Voltage()   Voltage:3.30
+         │    ├─ OLED_Updata_light()     Light:1
+         │    ├─ OLED_Updata_Date()      Date:26-11-24
+         │    └─ OLED_Updata_Time()      Time:18:05:30（含状态码）
+         ├─ flag_500ms ? → BT_Printf(时间/电压/光强) 500 ms 一帧，DMA 发送不阻塞
+         └─ BT_Read()  ? → BT_Printf("RX(n): ...")  收到什么回什么
 ```
 
 > `DS1302_Init()` 在驱动内部自己配置 GPIO，所以即使 CubeMX 里没有这三个脚，也能正常工作。
@@ -302,9 +419,9 @@ main()                          Core/Src/main.c
 
 ---
 
-## 6. 关键参数
+## 7. 关键参数
 
-### 6.1 系统节拍（TIM4，1 ms）
+### 7.1 系统节拍（TIM4，1 ms）
 
 | 计数时钟 | 中断周期 |
 |---|---|
@@ -316,10 +433,11 @@ main()                          Core/Src/main.c
 | `tick % 50 == 0` | 读 PA1 → `light` |
 | `tick % 100 == 0` | 置 `flag_100ms` → 主循环刷屏 + 推进水泵状态机 |
 | `tick % 200 == 0` | 翻转 PC13 |
+| `tick % 500 == 0` | 置 `flag_500ms` → 主循环投递一帧串口上报（`UART_REPORT_MS`） |
 | `tick % 1000 == 0` | `voltage_mv = max × 3300 / 4095`，清零峰值，置 `flag_1s` |
 | `tick >= 2000` | 计数归零（防溢出，同时固定取模循环点） |
 
-### 6.2 ADC
+### 7.2 ADC
 
 | 项 | 计算 | 结果 |
 |---|---|---|
@@ -329,7 +447,7 @@ main()                          Core/Src/main.c
 
 所以 `% 10` 那段实际是：每 10 ms 扫一次缓冲，每次只看到最近 363 µs 的 64 个样本，一秒下来约抽检 3.6% 的时间。对缓慢变化的电源电压够用，很窄的尖峰会漏。
 
-### 6.3 WS2812 时序合成
+### 7.3 WS2812 时序合成
 
 | 量 | 计算 | 结果 |
 |---|---|---|
@@ -345,7 +463,7 @@ main()                          Core/Src/main.c
 
 ---
 
-## 7. 已知问题
+## 8. 已知问题
 
 按影响排序，🔴 建议优先处理。
 
@@ -371,7 +489,7 @@ main()                          Core/Src/main.c
 
 ---
 
-## 8. 构建与烧录
+## 9. 构建与烧录
 
 ```powershell
 cd fountain_demo
@@ -391,7 +509,7 @@ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg `
 
 ---
 
-## 9. 后续可加的功能
+## 10. 后续可加的功能
 
 - [ ] 灯带做成真正的"喷泉"效果：呼吸 / 流水 / 随电压亮度映射
 - [ ] ADC 采两路（电压 + 电流）做功率显示
