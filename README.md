@@ -18,6 +18,8 @@
 | 5 | **运行指示** | PC13 板载 LED，每 200 ms 翻转一次 | ✅ |
 | 6 | **WS2812 灯带** | TIM1_CH1 PWM + DMA 合成 800 kHz 单总线时序，30 颗 GRB | ⚠️ 驱动就绪，主循环未调用 |
 | 7 | **水泵控制** | TB6612FNG + TIM3_CH1(PA6) 20 kHz PWM，单方向启停与调速 | ✅ 驱动就绪（循环演示默认关） |
+| 8 | **蓝牙串口**（预留） | USART2：PA2=TX / PA3=RX，9600 8N1 | 🕓 只配了外设，未写收发 |
+| 9 | **4×4 矩阵键盘**（预留） | PB3/PB4/PB5/PB8 = 行（输出）；PA4/PA5/PA7/PA15 = 列（输入+上拉） | 🕓 只配了 GPIO，未写扫描 |
 
 > 第 6 项：`WS2812_Updata()` 已实现但 `run()` 里没有调用，所以灯带一直停在上次锁存的颜色。
 > 要启用只要在 `run()` 开头加一行 `WS2812_Updata();`（注意每次执行约 1 ms，别丢进主循环里反复发，只发一次就挪进 `user_main_init()`）。
@@ -89,26 +91,42 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 
 ## 3. 硬件接线
 
-| 引脚 | 外设 / 模式 | 用途 | 备注 |
+| 引脚 | 外设 / 模式 | User Label | 用途 / 备注 |
 |---|---|---|---|
-| **PA0** | ADC1_IN0，模拟输入 | 电压采样 | 0–3.3 V，12 位，满量程 4095 |
-| **PA8** | TIM1_CH1，AF 推挽 | WS2812 `DIN` | 800 kHz PWM 合成单总线时序 |
-| **PB0** | GPIO 推挽输出 | **DS1302 `CE`（RST）** | 复位/片选 |
-| **PB1** | GPIO 推挽输出 | **DS1302 `SCLK`** | 约 30 kHz（每 bit 3 段 × `DS1302_HALF_US = 10 µs`） |
-| **PB10** | GPIO 输出 / 输入（方向切换） | **DS1302 `DAT`（双向）** | 建议外接 4.7k–10k 上拉 |
-| **PA6** | TIM3_CH1，AF 推挽 | **TB6612 `PWMA`** | 20 kHz PWM，占空比调速 |
-| **PB11** | GPIO 推挽输出 | **TB6612 `AIN1`** | 单方向：固定输出高 |
-| **PB12** | GPIO 推挽输出 | **TB6612 `AIN2`** | 单方向：固定输出低 |
-| **PB13** | GPIO 推挽输出 | **TB6612 `STBY`** | 高电平使能，低电平待机 |
+| **PA0** | ADC1_IN0，模拟输入 | `VOLT_ADC` | 电压采样，0–3.3 V，满量程 4095 |
+| **PA2** | USART2_TX，AF 推挽 | `BT_TX` | 蓝牙模块 **RXD**（交叉）；9600 8N1 |
+| **PA3** | USART2_RX，浮空输入 | `BT_RX` | 蓝牙模块 **TXD**（交叉）；9600 8N1 |
+| **PA4** | GPIO 输入，上拉 | `KEY_COL1` | 矩阵键盘 列 1 |
+| **PA5** | GPIO 输入，上拉 | `KEY_COL2` | 矩阵键盘 列 2 |
+| **PA6** | TIM3_CH1，AF 推挽 | `TB6612_PWMA` | 20 kHz PWM，占空比调速 |
+| **PA7** | GPIO 输入，上拉 | `KEY_COL3` | 矩阵键盘 列 3 |
+| **PA8** | TIM1_CH1，AF 推挽 | `WS2812_DIN` | 800 kHz PWM 合成单总线时序 |
+| **PA13 / PA14** | SWD | — | ST-Link / DAP-Link |
+| **PA15** | GPIO 输入，上拉 | `KEY_COL4` | 矩阵键盘 列 4（JTDI，见下方说明） |
+| **PB0** | GPIO 推挽输出 | `DS1302_CE` | 复位/片选 |
+| **PB1** | GPIO 推挽输出 | `DS1302_SCLK` | 约 30 kHz（每 bit 3 段 × `DS1302_HALF_US = 10 µs`） |
+| **PB3** | GPIO 推挽输出 | `KEY_ROW1` | 矩阵键盘 行 1（JTDO，见下方说明） |
+| **PB4** | GPIO 推挽输出 | `KEY_ROW2` | 矩阵键盘 行 2（NJTRST，见下方说明） |
+| **PB5** | GPIO 推挽输出 | `KEY_ROW3` | 矩阵键盘 行 3 |
+| **PB6 / PB7** | I²C1 SCL / SDA，开漏 | `OLED_SCL` / `OLED_SDA` | SSD1306，400 kHz，7 位地址 `0x78` |
+| **PB8** | GPIO 推挽输出 | `KEY_ROW4` | 矩阵键盘 行 4 |
+| **PB9** | GPIO 输入（无上下拉） | `LIGHT_IN` | 光强 / 开关量，见下方注意事项 |
+| **PB10** | GPIO 输出 / 输入（方向切换） | `DS1302_DAT` | 双向数据线，建议外接 4.7k–10k 上拉 |
+| **PB11** | GPIO 推挽输出 | `TB6612_AIN1` | 单方向：固定输出高 |
+| **PB12** | GPIO 推挽输出 | `TB6612_AIN2` | 单方向：固定输出低 |
+| **PB13** | GPIO 推挽输出 | `TB6612_STBY` | 高电平使能，低电平待机 |
+| **PC13** | GPIO 推挽输出 | `LED_STATUS` | 板载 LED（低电平点亮），200 ms 翻转 |
+| **PD0 / PD1** | HSE 8 MHz 晶振 | — | 系统时钟源，PLL×9 = 72 MHz |
 
-> 以上 4 个脚和 TIM3 全部在 **CubeMX 里配置**（`fountain_demo.ioc`），生成代码负责：
-> `MX_TIM3_Init()` 配 PSC=0 / ARR=3600-1，`HAL_TIM3_MspInit()` 开 TIM3 时钟，
-> `HAL_TIM_MspPostInit()` 把 PA6 配成 AF_PP，`MX_GPIO_Init()` 把 PB11/PB12/PB13 配成推挽输出且初值低电平。
-| **PB6 / PB7** | I²C1 SCL / SDA，开漏 | SSD1306 OLED | 400 kHz，7 位地址 `0x78` |
-| **PB9** | GPIO 输入（无上下拉） | 光强 / 开关量输入 | 见下方注意事项 |
-| **PC13** | GPIO 推挽输出 | 板载 LED（低电平点亮） | 200 ms 翻转 |
-| **PA13 / PA14** | SWD | ST-Link / DAP-Link | |
-| **PD0 / PD1** | HSE 8 MHz 晶振 | 系统时钟源 | PLL×9 = 72 MHz |
+> 所有引脚都在 **CubeMX 里配置**（`fountain_demo.ioc`），`Core/Inc/main.h` 里会自动生成
+> `KEY_ROW1_Pin` / `KEY_COL1_GPIO_Port` 这类宏。TIM3（PWM）与 USART2 由
+> `MX_TIM3_Init()` / `MX_USART2_UART_Init()` 初始化，GPIO 分组由 `MX_GPIO_Init()` 完成。
+>
+> **PA15 / PB3 / PB4 是 JTAG 引脚**，`HAL_MspInit()` 里的 `__HAL_AFIO_REMAP_SWJ_NOJTAG()`
+> 已经把它们释放成普通 GPIO（SWD 仍可用，PA13/PA14 不受影响）。
+>
+> **蓝牙与矩阵键盘目前是"预留"状态**：`huart2` 和 8 个键盘脚都配好了，但还没写收发/扫描代码。
+> 串口参数 9600 8N1（HC-05/06、JDY-31、HM-10 出厂默认值），改波特率在 CubeMX 的 USART2 里调。
 
 ### DS1302 的外部元件
 

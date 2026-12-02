@@ -51,33 +51,42 @@ void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_10|GPIO_PIN_11
-                          |GPIO_PIN_12|GPIO_PIN_13, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, DS1302_CE_Pin|DS1302_SCLK_Pin|DS1302_DAT_Pin|TB6612_AIN1_Pin
+                          |TB6612_AIN2_Pin|TB6612_STBY_Pin|KEY_ROW1_Pin|KEY_ROW2_Pin
+                          |KEY_ROW3_Pin|KEY_ROW4_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : PC13 */
-  GPIO_InitStruct.Pin = GPIO_PIN_13;
+  /*Configure GPIO pin : LED_STATUS_Pin */
+  GPIO_InitStruct.Pin = LED_STATUS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+  HAL_GPIO_Init(LED_STATUS_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : PB0 PB1 PB10 PB11
-                           PB12 PB13 */
-  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_10|GPIO_PIN_11
-                          |GPIO_PIN_12|GPIO_PIN_13;
+  /*Configure GPIO pins : KEY_COL1_Pin KEY_COL2_Pin KEY_COL3_Pin KEY_COL4_Pin */
+  GPIO_InitStruct.Pin = KEY_COL1_Pin|KEY_COL2_Pin|KEY_COL3_Pin|KEY_COL4_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : DS1302_CE_Pin DS1302_SCLK_Pin DS1302_DAT_Pin TB6612_AIN1_Pin
+                           TB6612_AIN2_Pin TB6612_STBY_Pin KEY_ROW1_Pin KEY_ROW2_Pin
+                           KEY_ROW3_Pin KEY_ROW4_Pin */
+  GPIO_InitStruct.Pin = DS1302_CE_Pin|DS1302_SCLK_Pin|DS1302_DAT_Pin|TB6612_AIN1_Pin
+                          |TB6612_AIN2_Pin|TB6612_STBY_Pin|KEY_ROW1_Pin|KEY_ROW2_Pin
+                          |KEY_ROW3_Pin|KEY_ROW4_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : PB9 */
-  GPIO_InitStruct.Pin = GPIO_PIN_9;
+  /*Configure GPIO pin : LIGHT_IN_Pin */
+  GPIO_InitStruct.Pin = LIGHT_IN_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+  HAL_GPIO_Init(LIGHT_IN_GPIO_Port, &GPIO_InitStruct);
 
 }
 
