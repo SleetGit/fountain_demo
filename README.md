@@ -105,10 +105,10 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 | **PA1** | GPIO 输入（无上下拉） | `LIGHT_IN` | 光强 / 开关量，见下方注意事项 |
 | **PA2** | USART2_TX，AF 推挽 | `BT_TX` | 蓝牙 / USB-TTL 的 **RXD**（交叉）；115200 8N1 |
 | **PA3** | USART2_RX，浮空输入 | `BT_RX` | 蓝牙 / USB-TTL 的 **TXD**（交叉）；115200 8N1 |
-| **PA4** | GPIO 输出 / 输入（方向切换） | `DS1302_DAT` | 双向数据线，建议外接 4.7k–10k 上拉 |
-| **PA5** | GPIO 推挽输出 | `DS1302_CE` | 复位/片选 |
+| **PA4** | GPIO 推挽输出 | `DS1302_SCLK` | 约 30 kHz（每 bit 3 段 × `DS1302_HALF_US = 10 µs`） |
+| **PA5** | GPIO 输出 / 输入（方向切换） | `DS1302_DAT` | 双向数据线，建议外接 4.7k–10k 上拉 |
 | **PA6** | TIM3_CH1，AF 推挽 | `TB6612_PWMA` | 20 kHz PWM，占空比调速 |
-| **PA7** | GPIO 推挽输出 | `DS1302_SCLK` | 约 30 kHz（每 bit 3 段 × `DS1302_HALF_US = 10 µs`） |
+| **PA7** | GPIO 推挽输出 | `DS1302_CE` | 复位/片选 |
 | **PA8** | TIM1_CH1，AF 推挽 | `WS2812_DIN` | 800 kHz PWM 合成单总线时序 |
 | **PA13 / PA14** | SWD | — | ST-Link / DAP-Link |
 | **PB0** | GPIO 推挽输出 | `KEY_ROW1` | 键盘行 1（GPIOB bit0） |
@@ -158,7 +158,7 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 |---|:--:|---|
 | 32.768 kHz 晶振 | 必需 | 时钟基准，模块一般自带 |
 | 纽扣电池（CR2032） | 走时必须 | 没有电池则每次上电时间从零开始 |
-| DAT 上拉电阻 4.7k–10k | 建议 | PA4 内部上拉偏弱，杜邦线较长时容易读到乱码 |
+| DAT 上拉电阻 4.7k–10k | 建议 | PA5 内部上拉偏弱，杜邦线较长时容易读到乱码 |
 | 100 nF 去耦电容 | 建议 | 靠近 DS1302 电源脚 |
 
 ### 两个硬件坑
@@ -487,7 +487,7 @@ main()                          Core/Src/main.c
      │   ├─ HAL_TIM_Base_Start_IT(&htim4)        启动 1 ms 节拍
      │   ├─ OLED_Init()                            I²C 初始化 + SSD1306 上电序列
      │   ├─ delay_init(72)                         ★ 必须排在 DS1302_Init() 前面
-     │   ├─ DS1302_Init()                          自配 CE=PA5 / SCLK=PA7 / DAT=PA4
+     │   ├─ DS1302_Init()                          自配 CE=PA7 / SCLK=PA4 / DAT=PA5
      │   ├─ DS1302_GetTime(&now_time)              开机先读一次，避免首屏空值
      │   ├─ TB6612_Init()                          启动 TIM3_CH1 PWM 并保持停机
      │   ├─ TB6612_Init()                          启动 TIM3_CH1 PWM 并保持停机
