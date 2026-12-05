@@ -30,12 +30,12 @@ extern "C" {
 // TB6612 硬件配置 - 必须与 fountain_demo.ioc 中的配置一致
 // ============================================================================
 
-// AIN1 / AIN2 方向脚（ioc: PB10 / PB11 → GPIO_Output）
+// AIN1 / AIN2 方向脚（ioc: AIN1=PB11、AIN2=PB10 → GPIO_Output）
 #define TB6612_AIN1_PORT         GPIOB
-#define TB6612_AIN1_PIN          GPIO_PIN_10
+#define TB6612_AIN1_PIN          GPIO_PIN_11
 
 #define TB6612_AIN2_PORT         GPIOB
-#define TB6612_AIN2_PIN          GPIO_PIN_11
+#define TB6612_AIN2_PIN          GPIO_PIN_10
 
 // STBY 使能脚（ioc: PB12 → GPIO_Output）
 // 如果模块把 STBY 直接接到 3.3V，可以把 TB6612_USE_STBY 改成 0
