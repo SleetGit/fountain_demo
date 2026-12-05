@@ -54,7 +54,7 @@ void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(LED_STATUS_GPIO_Port, LED_STATUS_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, DS1302_CE_Pin|DS1302_SCLK_Pin|DS1302_DAT_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, DS1302_DAT_Pin|DS1302_CE_Pin|DS1302_SCLK_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, KEY_ROW1_Pin|KEY_ROW2_Pin|KEY_ROW3_Pin|TB6612_AIN1_Pin
@@ -73,8 +73,8 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(LIGHT_IN_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : DS1302_CE_Pin DS1302_SCLK_Pin DS1302_DAT_Pin */
-  GPIO_InitStruct.Pin = DS1302_CE_Pin|DS1302_SCLK_Pin|DS1302_DAT_Pin;
+  /*Configure GPIO pins : DS1302_DAT_Pin DS1302_CE_Pin DS1302_SCLK_Pin */
+  GPIO_InitStruct.Pin = DS1302_DAT_Pin|DS1302_CE_Pin|DS1302_SCLK_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;

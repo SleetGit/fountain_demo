@@ -4,7 +4,7 @@
   * @author SleetGit
   * @date 2026/11/24
   *
-  * @note 接线：CE -> PA4，SCLK -> PA5，DAT(I/O) -> PA7（三个脚都在 GPIOA）
+  * @note 接线：CE -> PA5，SCLK -> PA7，DAT(I/O) -> PA4（三个脚都在 GPIOA）
   *       硬件还需要：32.768kHz 晶振 + 纽扣电池（否则断电后时间不保留）
   *
   *       为什么 DAT 不用 PB2：Blue Pill 上 PB2 就是 BOOT1，板载 10k 下拉还接着启动跳线，
@@ -18,13 +18,13 @@
 
 // ---------------- 引脚定义（要换口只改这里） ----------------
 #define DS1302_CE_PORT       GPIOA
-#define DS1302_CE_PIN        GPIO_PIN_4
+#define DS1302_CE_PIN        GPIO_PIN_5
 
 #define DS1302_SCLK_PORT     GPIOA
-#define DS1302_SCLK_PIN      GPIO_PIN_5
+#define DS1302_SCLK_PIN      GPIO_PIN_7
 
 #define DS1302_DAT_PORT      GPIOA
-#define DS1302_DAT_PIN       GPIO_PIN_7
+#define DS1302_DAT_PIN       GPIO_PIN_4
 
 // ---------------- 寄存器地址（bit0 = 1 表示读，驱动内部自动处理） ----------------
 #define DS1302_REG_SEC       0x80   // 秒   bit7 = CH（时钟停振位）
