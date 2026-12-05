@@ -121,9 +121,9 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 | **PB7** | GPIO 输入，上拉 | `KEY_COL4` | 键盘列 4（bit7） |
 | **PB8** | I²C1 SCL，开漏（**重映射**） | `OLED_SCL` | SSD1306，400 kHz |
 | **PB9** | I²C1 SDA，开漏（**重映射**） | `OLED_SDA` | 7 位地址 `0x78` |
-| **PB11** | GPIO 推挽输出 | `TB6612_AIN1` | 单方向：固定输出高 |
-| **PB12** | GPIO 推挽输出 | `TB6612_AIN2` | 单方向：固定输出低 |
-| **PB13** | GPIO 推挽输出 | `TB6612_STBY` | 高电平使能，低电平待机 |
+| **PB10** | GPIO 推挽输出 | `TB6612_AIN1` | 单方向：固定输出高 |
+| **PB11** | GPIO 推挽输出 | `TB6612_AIN2` | 单方向：固定输出低 |
+| **PB12** | GPIO 推挽输出 | `TB6612_STBY` | 高电平使能，低电平待机 |
 | **PC13** | GPIO 推挽输出 | `LED_STATUS` | 板载 LED（低电平点亮），200 ms 翻转 |
 | **PD0 / PD1** | HSE 8 MHz 晶振 | — | 系统时钟源，PLL×9 = 72 MHz |
 
@@ -175,10 +175,10 @@ void     OLED_I2C_Recover(void);       // 手动触发一次恢复
 | `VM` | 水泵电源正极（按泵额定 5 V / 6 V / 12 V） | 电机功率电源 |
 | `VCC` | **3.3 V** | 逻辑电源 |
 | `GND` | **公共地**（STM32 的 GND 与泵电源负极接一起） | 必须共地 |
-| `STBY` | **PB13**（或直接接 3.3 V） | 高电平工作 |
+| `STBY` | **PB12**（或直接接 3.3 V） | 高电平工作 |
 | `PWMA` | **PA6** | 20 kHz PWM |
-| `AIN1` | **PB11** | 固定高 |
-| `AIN2` | **PB12** | 固定低 |
+| `AIN1` | **PB10** | 固定高 |
+| `AIN2` | **PB11** | 固定低 |
 | `AO1` / `AO2` | 水泵两根线 | 转向反了就把这两根对调，不要改代码 |
 | `PWMB` / `BIN1` / `BIN2` / `BO1` / `BO2` | 不接 | 本工程只用 A 路 |
 
@@ -513,7 +513,7 @@ main()                          Core/Src/main.c
 > `DS1302_Init()` 在驱动内部自己配置 GPIO，所以即使 CubeMX 里没有这三个脚，也能正常工作。
 > 但**要换引脚必须两处同时改**：`DS1302.h` 的 `DS1302_xxx_PIN/PORT` 宏，以及 `fountain_demo.ioc`。
 >
-> 水泵这边反过来：**外设全部由 CubeMX 生成**（TIM3 + PA6/PB11/PB12/PB13），
+> 水泵这边反过来：**外设全部由 CubeMX 生成**（TIM3 + PA6/PB10/PB11/PB12），
 > 驱动只启动 PWM 和控制电平。换引脚要改 `fountain_demo.ioc` 重新生成，再同步 `TB6612.h` 的宏名。
 
 ---

@@ -35,7 +35,7 @@ static void dir_set_forward(void)
 
 void TB6612_Init(void)
 {
-    // PB11/PB12/PB13 已在 MX_GPIO_Init() 配成推挽输出且初值低电平（STBY 低 = 待机），
+    // PB10/PB11/PB12 已在 MX_GPIO_Init() 配成推挽输出且初值低电平（STBY 低 = 待机），
     // 所以上电瞬间电机不会动；这里只启动 PWM 并置成停止态。
     HAL_TIM_PWM_Start(TB6612_PWM_TIMER, TB6612_PWM_CHANNEL);
     __HAL_TIM_SET_COMPARE(TB6612_PWM_TIMER, TB6612_PWM_CHANNEL, 0);

@@ -11,7 +11,7 @@
   *               IN1=0 IN2=0 滑行停止 ｜ IN1=1 IN2=1 短路刹车
   *       本驱动只做单向（水泵），方向固定 IN1=1 / IN2=0，只用 PWM 调速。
   *
-  *       ★ TIM3 与 PA6/PB11/PB12/PB13 全部由 CubeMX 生成，本驱动只负责启动 PWM、
+  *       ★ TIM3 与 PA6/PB10/PB11/PB12 全部由 CubeMX 生成，本驱动只负责启动 PWM、
   *         控制方向脚与 STBY、换算占空比。换引脚或改频率要改 fountain_demo.ioc
   *         重新生成，再同步下面的宏名。
   */
@@ -30,18 +30,18 @@ extern "C" {
 // TB6612 硬件配置 - 必须与 fountain_demo.ioc 中的配置一致
 // ============================================================================
 
-// AIN1 / AIN2 方向脚（ioc: PB11 / PB12 → GPIO_Output）
+// AIN1 / AIN2 方向脚（ioc: PB10 / PB11 → GPIO_Output）
 #define TB6612_AIN1_PORT         GPIOB
-#define TB6612_AIN1_PIN          GPIO_PIN_11
+#define TB6612_AIN1_PIN          GPIO_PIN_10
 
 #define TB6612_AIN2_PORT         GPIOB
-#define TB6612_AIN2_PIN          GPIO_PIN_12
+#define TB6612_AIN2_PIN          GPIO_PIN_11
 
-// STBY 使能脚（ioc: PB13 → GPIO_Output）
+// STBY 使能脚（ioc: PB12 → GPIO_Output）
 // 如果模块把 STBY 直接接到 3.3V，可以把 TB6612_USE_STBY 改成 0
 #define TB6612_USE_STBY          1
 #define TB6612_STBY_PORT         GPIOB
-#define TB6612_STBY_PIN          GPIO_PIN_13
+#define TB6612_STBY_PIN          GPIO_PIN_12
 
 // PWM：TIM3_CH1 = PA6（ioc: TIM3 通道1，PSC=0，ARR=3600-1 → 20 kHz）
 // htim3 由 CubeMX 在 Core/Src/tim.c 中定义，这里直接引用
