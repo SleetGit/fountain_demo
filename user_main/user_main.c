@@ -32,8 +32,9 @@ volatile uint8_t flag_100ms = 0;                       // 100 ms 到点标志（
 volatile uint8_t flag_500ms = 0;                       // 500 ms 到点标志（串口上报用）
 volatile uint8_t flag_10ms = 0;                        // 10 ms 到点标志（键盘扫描用）
 
-/* 串口上报周期：TIM4 的 1 ms 节拍数到 500 就置一次 flag_500ms */
-#define UART_REPORT_MS   500u
+/* 串口上报周期：TIM4 的 1 ms 节拍数每累加到 UART_REPORT_MS 就置一次 flag_500ms
+ * （标志名沿用了 500，实际周期由这个宏决定；注意 TIM4 计数在 2000 处归零） */
+#define UART_REPORT_MS   1000u
 uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR_UNSTABLE / DS1302_ERR_BAD_BCD
 
 /* ---------------- 【改时间就用这里，两步走】 ----------------

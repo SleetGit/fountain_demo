@@ -35,7 +35,7 @@ PA4/PA5/PA7 ──DS1302──▶ 每秒读一次 ──▶ now_time + rtc_statu
                                                                                           │
 PA8 ──TIM1_CH1 PWM──▶ DMA1_CH2 ──▶ WS2812 ×30 ◀── WS2812_Updata()（当前未被调用）
                                                                                           │
-PA2/PA3 ──USART2 115200──▶ DMA1_CH7 发送 ◀── flag_500ms（TIM4 500ms）── BT_Printf()
+PA2/PA3 ──USART2 115200──▶ DMA1_CH7 发送 ◀── flag_500ms（TIM4 1000ms）── BT_Printf()
                        ◀── DMA1_CH6 接收 + 空闲中断 ──▶ BT_Read() ──▶ 回显
 
 PB0–PB3 行 / PB4–PB7 列 ──逐行拉低读列──▶ Keypad_ScanTask()（TIM4 10ms）
@@ -270,15 +270,15 @@ HAL 在空闲事件里已经把 DMA 停掉、`RxState` 复位成 READY，所以�
 `HAL_UARTEx_ReceiveToIdle_DMA()`，不然只能收到第一帧。驱动用 `bt_rx_arm()` 封装了这步，
 同时关掉半传输中断——不关的话一帧超过 32 字节会被拆成两次回调。
 
-### 4.4 上电发送 + 500 ms 周期上报
+### 4.4 上电发送 + 1 s 周期上报
 
 | 时机 | 内容 |
 |---|---|
 | 上电（`user_main_init()`） | `=== fountain_demo ready \| USART2 115200 8N1 \| PA2=TX PA3=RX ===` |
-| 每 500 ms（`flag_500ms`） | `HH:MM:SS V=3.300V L=1 F=12`（时间 / 电压 / 光强 / 累计帧数） |
+| 每 1000 ms（`flag_500ms`，周期由 `UART_REPORT_MS` 决定） | `HH:MM:SS V=3.300V L=1 F=12`（时间 / 电压 / 光强 / 累计帧数） |
 | 收到数据时 | 原样回显 `RX(n): ...` |
 
-500 ms 来自 TIM4 的 1 ms 中断：`TIM4_tick_ms % UART_REPORT_MS == 0` 置 `flag_500ms`，
+上报周期来自 TIM4 的 1 ms 中断：`TIM4_tick_ms % UART_REPORT_MS == 0`（默认 1000）置 `flag_500ms`，
 主循环看到标志就投递一帧——**仍然走 DMA，不阻塞**。
 
 收发实测大概长这样：
@@ -505,7 +505,7 @@ main()                          Core/Src/main.c
          │    ├─ OLED_Updata_light()     Light:1
          │    ├─ OLED_Updata_Date()      Date:26-11-24
          │    └─ OLED_Updata_Time()      Time:18:05:30（含状态码）
-         ├─ flag_500ms ? → BT_Printf(时间/电压/光强) 500 ms 一帧，DMA 发送不阻塞
+         ├─ flag_500ms ? → BT_Printf(时间/电压/光强) 1 s 一帧，DMA 发送不阻塞
          ├─ Keypad_GetKey() ? → BT_Printf("KEY n")  键盘事件 1~16
          └─ BT_Read()  ? → BT_Printf("RX(n): ...")  收到什么回什么
 ```
@@ -532,7 +532,7 @@ main()                          Core/Src/main.c
 | `tick % 50 == 0` | 读 PA1 → `light` |
 | `tick % 100 == 0` | 置 `flag_100ms` → 主循环刷屏 + 推进水泵状态机 |
 | `tick % 200 == 0` | 翻转 PC13 |
-| `tick % 500 == 0` | 置 `flag_500ms` → 主循环投递一帧串口上报（`UART_REPORT_MS`） |
+| `tick % UART_REPORT_MS == 0` | 置 `flag_500ms` → 主循环投递一帧串口上报（默认 1000 ms） |
 | `tick % 1000 == 0` | `voltage_mv = max × 3300 / 4095`，清零峰值，置 `flag_1s` |
 | `tick >= 2000` | 计数归零（防溢出，同时固定取模循环点） |
 
