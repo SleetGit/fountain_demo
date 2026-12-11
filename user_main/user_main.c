@@ -117,6 +117,43 @@ static void pump_100ms_tick(void)
 #endif
 }
 
+/**
+  * @brief 晶振起振自检（只跑两次：进 run() 后第 1 秒和第 2 秒）
+  * @note  为什么要单独做：DS1302_ReadRaw() 会把秒寄存器 & 0x7F，CH 位被抹掉，
+  *        所以看常规读数分不清"没起振"和"起振了但读错"。这里直接读不掩码的 08h：
+  *          · 读到 0x8x  -> CH 还是 1，秒寄存器根本写不进去（查 WP / CE / 接线）
+  *          · 两次都一样且 CH=0 -> 振荡器没工作（查 32.768kHz 晶振、X1/X2、VCC1/电池）
+  *          · 两次不同 -> 走时正常，问题只可能在显示
+  */
+static void rtc_osc_check(void)
+{
+    static uint8_t s_state = 0;
+    static uint8_t s_sec0  = 0;
+
+    uint8_t sec = DS1302_ReadReg(DS1302_REG_SEC);   // 不掩码，bit7 = CH
+
+    if (s_state == 0) {
+        s_sec0  = sec;
+        s_state = 1;
+        (void) BT_Printf("[RTC] osc: sec0=%02X (bit7=CH) 2 秒后再看\r\n", (unsigned) sec);
+        return;
+    }
+
+    if (s_state == 1) {
+        s_state = 2;
+        if (sec & 0x80) {
+            (void) BT_Printf("[RTC] osc: FAIL CH=1 sec=%02X -> 秒寄存器写不进去，查 WP/CE\r\n",
+                             (unsigned) sec);
+        } else if (sec == s_sec0) {
+            (void) BT_Printf("[RTC] osc: FAIL sec 停在 %02X -> 32.768kHz 晶振没起振\r\n",
+                             (unsigned) sec);
+        } else {
+            (void) BT_Printf("[RTC] osc: OK  sec %02X -> %02X\r\n",
+                             (unsigned) s_sec0, (unsigned) sec);
+        }
+    }
+}
+
 void run()
 {
     /* RTC：每秒同步一次（读一次约 6 ms，放中断里不合适） */
@@ -128,6 +165,7 @@ void run()
         if (st == DS1302_OK) {
             now_time = fresh;    // 读到坏数据就保持上次好值，屏上秒位显示 --
         }
+        rtc_osc_check();         // 前两秒各打一行晶振自检，之后不再打印
     }
 
     /* 屏幕：TIM4 每 100 ms 置一次 flag_100ms，主循环轮询到就刷一帧。 */
