@@ -56,6 +56,21 @@ uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR
 #define PUMP_ON_MS            5000u      // 每次工作多久（毫秒）
 #define PUMP_OFF_MS           5000u      // 每次停止多久（毫秒）
 
+/* ---------------- WS2812 灯带：每 1 秒换一种原色 ----------------
+ *  灯带是 **5V** 供电：单通道满亮（255）时 30 颗约 600mA，
+ *  三通道全白约 1.8A —— 板子的 5V 还要带水泵，撑不住。
+ *  所以亮度压到 64（单色约 150mA）。觉得暗就往上加，建议不超过 128。
+ * ---------------------------------------------------------------- */
+#define WS2812_BRIGHTNESS     64u        // 0~255
+
+/* 红 / 绿 / 蓝 三原色（顺序即切换顺序） */
+static const uint8_t s_ws2812_rgb[3][3] = {
+    { WS2812_BRIGHTNESS, 0u,                0u               },   // 红
+    { 0u,                WS2812_BRIGHTNESS, 0u               },   // 绿
+    { 0u,                0u,                WS2812_BRIGHTNESS },   // 蓝
+};
+static uint8_t s_ws2812_idx = 0;    // 当前颜色序号
+
 
 /**
   * @brief 主程序入口函数，初始化按键检测和运行逻辑
@@ -126,6 +141,19 @@ void run()
         if (st == DS1302_OK) {
             now_time = fresh;    // 读到坏数据就保持上次好值，屏上秒位显示 --
         }
+
+        /* WS2812：每秒换一种原色（红 → 绿 → 蓝 → 红 ……）
+         * 一帧只要 1ms，和 1 秒的节拍差三个数量级，不会忙；
+         * 万一真的在忙（返回值 1），这次就不推进序号，下一秒发同一个颜色。 */
+        {
+            uint8_t next = (uint8_t) ((s_ws2812_idx + 1u) % 3u);
+
+            if (WS2812_Updata(s_ws2812_rgb[next][0],
+                              s_ws2812_rgb[next][1],
+                              s_ws2812_rgb[next][2]) == 0) {
+                s_ws2812_idx = next;
+            }
+        }
     }
 
     /* 屏幕：TIM4 每 100 ms 置一次 flag_100ms，主循环轮询到就刷一帧。 */
@@ -175,23 +203,27 @@ void run()
     }
 }
 /**
- * @brief  更新 WS2812 灯带显示（前 30 颗点亮为绿色）
+ * @brief  更新 WS2812 灯带为指定颜色（全部 30 颗同色）
+ * @param  r/g/b 0~255
+ * @return 0 = 已发起一帧；1 = 上一帧还没发完，本次跳过
+ *
  * @note   灯带内部锁存，不断电就一直保持最后一帧；
  *         要真正熄灭必须发全 0 再 Show() 一次。
  *
- *         ★ 只在颜色变化时调用一次，不要放进 run() 里反复刷：
- *           一帧要 1ms 才发完，期间改 RGB_buffur 或重启 DMA 都会让这一帧错位，
- *           表现就是灯乱闪/颜色错。
+ *         ★ 一帧要 1ms 才发完，期间不能改 RGB_buffur、也不能重启 DMA，
+ *           否则第一位被截断、整帧错位，表现就是灯乱闪/颜色错乱。
+ *           所以这里先判忙，忙就整帧跳过（下次再发）。
  */
-void WS2812_Updata(void)
+int WS2812_Updata(uint8_t r, uint8_t g, uint8_t b)
 {
     if (WS2812_IsBusy()) {
-        return;                  // 正在发：此刻改 RGB_buffur 会把这一帧搞坏
+        return 1;                // 正在发：此刻改 RGB_buffur 会把这一帧搞坏
     }
     for (uint8_t i = 0; i < Led_Num; i++) {   // 灯数改 WS2812.h 的 Led_Num
-        WS2812_SetColor(i, 0, 24, 0);
+        WS2812_SetColor(i, r, g, b);
     }
     WS2812_Show();
+    return 0;
 }
 
 void OLED_Updata(void)
@@ -288,9 +320,9 @@ void user_main_init()
     Keypad_Init();                 // 行置空闲电平；扫描由 flag_10ms 驱动
 
     // ---------------- WS2812 灯带 ----------------
-    /* 颜色是固定的，所以整机只发一帧。灯带会锁存住，不需要周期刷新。
-     * 千万别放进 run()：一帧 1ms 发不完，主循环反复调用会导致帧错位、灯乱闪。 */
-    WS2812_Updata();
+    /* 上电先亮第一种颜色（红），之后每 1 秒由 flag_1s 换色。
+     * 注意不要放进 run() 无条件调用：一帧 1ms 发不完，反复调用会导致帧错位。 */
+    (void) WS2812_Updata(s_ws2812_rgb[0][0], s_ws2812_rgb[0][1], s_ws2812_rgb[0][2]);
 
     HAL_ADCEx_Calibration_Start(&hadc1);
     HAL_ADC_Start_DMA(&hadc1, (uint32_t *) adc_dma_buffer, ADC_BUFFER_SIZE);

@@ -16,7 +16,7 @@ void OLED_Updata_light(void);
 void OLED_Updata_Date(void);
 void OLED_Updata_Time(void);
 void OLED_Updata(void);
-void WS2812_Updata(void);
+int  WS2812_Updata(uint8_t r, uint8_t g, uint8_t b);   // 发一帧颜色；0=已发起 1=上一帧还在发
 
 #ifdef __cplusplus
 }
