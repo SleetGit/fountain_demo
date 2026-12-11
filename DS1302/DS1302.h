@@ -57,7 +57,6 @@ void    DS1302_Init(void);                            // 初始化 GPIO（不需
 uint8_t DS1302_SetTime(const DS1302_Time_t *time);    // 写时间并读回校验；0 = 成功
 uint8_t DS1302_GetTime(DS1302_Time_t *time);          // 读时间；返回上面的状态码
 uint8_t DS1302_IsHalted(void);                        // 1 = 时钟停振（掉电/换电池后）
-uint8_t DS1302_StartOscillator(void);                 // 若停振则清 CH 让它起振；返回 1 = 原来在停振
 void    DS1302_GetLastRaw(uint8_t raw[7]);            // 取上次成功读数用的原始字节（调试用，与 now_time 同源）
 void    DS1302_WriteReg(uint8_t addr, uint8_t dat);   // 写单个寄存器（BCD 原始值）
 uint8_t DS1302_ReadReg(uint8_t addr);                 // 读单个寄存器（BCD 原始值）
