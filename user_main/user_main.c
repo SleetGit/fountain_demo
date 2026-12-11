@@ -19,10 +19,11 @@
 #define ADC_BUFFER_SIZE 64
 
 uint32_t TIM4_tick_ms = 0;
-uint32_t voltage_mv = 0; // 电压值，单位毫伏 (例如 3300 表示 3.300V)
+volatile uint32_t voltage_mv = 0; // 2 秒平均电压，单位毫伏 (例如 3300 表示 3.300V)
 uint16_t adc_dma_buffer[ADC_BUFFER_SIZE] = {0}; // DMA 接收缓冲区，存放 ADC 原始值
-uint32_t max_adc_2s = 0; // 记录这 2 秒内的最大 ADC 原始值
-uint32_t light = 0;
+volatile uint32_t adc_sum   = 0;  // 2 秒窗口内累加的 ADC 原始值之和
+volatile uint32_t adc_count = 0;  // 2 秒窗口内累加的样本个数
+volatile uint32_t light = 0;
 // 【要改时间就改这一行】字段顺序：年, 月, 日, 星期, 时, 分, 秒
 //   · 当 DS1302_SET_TIME_ON_BOOT = 1 时，它就是"要写进芯片的时间"；
 //   · 平时它是读回来之后的当前时间快照（OLED 显示的就是它）。
@@ -334,11 +335,13 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         TIM4_tick_ms++;
 
         if (TIM4_tick_ms % 10 == 0) {
+            /* 每 10 ms 把 64 点的 DMA 缓冲区整个累加一次。
+             * 2 秒窗口内一共累加 200 次 × 64 = 12800 个样本，
+             * 最大 12800 × 4095 ≈ 5.2e7，uint32_t 装得下。 */
             for (int i = 0; i < ADC_BUFFER_SIZE; i++) {
-                if (adc_dma_buffer[i] > max_adc_2s) {
-                    max_adc_2s = adc_dma_buffer[i];
-                }
+                adc_sum += adc_dma_buffer[i];
             }
+            adc_count += ADC_BUFFER_SIZE;
             flag_10ms = 1;         // 键盘扫描 10 ms 一拍
         }
 
@@ -363,14 +366,22 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
 
         if (TIM4_tick_ms % 1000 == 0) {
-            voltage_mv = (max_adc_2s * 3300) / 4095;   // 1 秒峰值 → mV
-            max_adc_2s = 0;
             flag_1s = 1;                               // 通知主循环去读 RTC
         }
 
-        // 每 2 秒归零：防止累加溢出，也固定取模循环点
+        /* 每 2 秒结算一次：取整个窗口内所有样本的算术平均。
+         *   平均 = adc_sum / adc_count
+         *   电压 = 平均 × 3300mV / 4095
+         * 平均比"取峰值"稳定得多：峰值会被个别尖峰（电机换向、电源毛刺）带偏，
+         * 而算术平均能把这些抵消掉。加了四舍五入，避免整数除法一直向下截断。 */
         if (TIM4_tick_ms >= 2000) {
-            TIM4_tick_ms = 0;
+            if (adc_count > 0u) {
+                uint32_t avg = (adc_sum + adc_count / 2u) / adc_count;
+                voltage_mv = (avg * 3300u + 2047u) / 4095u;
+            }
+            adc_sum      = 0;
+            adc_count    = 0;
+            TIM4_tick_ms = 0;      // 计数归零：防溢出，同时固定取模循环点
         }
     }
 }
