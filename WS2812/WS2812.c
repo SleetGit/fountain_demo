@@ -2,7 +2,8 @@
 #include "tim.h"
 
 // 全局数组，放在静态区，DMA 搬数据时绝对安全
-uint16_t RGB_buffur[Reste_Data + Led_Num * Led_Data_Len] = { 0 };
+// 布局：[0..79] 帧头复位(0) | [80..799] 30 灯数据 | [800..879] 帧尾复位(0)
+uint16_t RGB_buffur[WS2812_BUF_LEN] = { 0 };
 
 // 1 = 上一帧还在发。一帧要 (80 + 30*24) * 1.25us = 1ms，
 // 期间绝对不能改 RGB_buffur，也不能重新启动 DMA，否则第一位会被截断、整帧错位。
@@ -35,10 +36,10 @@ void WS2812_Show(void)
     s_busy = 1;
 
     // 启动 PWM DMA 发送整个数组
-    // 数组总长度 = 复位电平长度 + (灯数量 * 24)
+    // 长度 = 帧头复位 + 灯数量 * 24 + 帧尾复位
     if (HAL_TIM_PWM_Start_DMA(&htim1, TIM_CHANNEL_1,
                               (uint32_t *)RGB_buffur,
-                              Reste_Data + Led_Num * Led_Data_Len) != HAL_OK) {
+                              WS2812_BUF_LEN) != HAL_OK) {
         s_busy = 0;         // 启动失败（例如通道状态没释放），把标志还回去
     }
 }

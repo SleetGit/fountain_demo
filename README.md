@@ -576,11 +576,12 @@ main()                          Core/Src/main.c
 | PWM 周期 | (ARR 89 + 1) → 72 MHz / 90 | **800 kHz，1.25 µs/位** |
 | 逻辑 1 高电平 | CCR 64 / 72 MHz | 0.889 µs |
 | 逻辑 0 高电平 | CCR 36 / 72 MHz | 0.500 µs |
-| 复位低电平 | 80 位 × 1.25 µs | 100 µs（要求 > 50 µs ✔） |
-| DMA 缓冲区 | 80 + 30 × 24 | 800 × `uint16_t` = 1600 B |
-| 整条刷新耗时 | 800 × 1.25 µs | 1 ms |
+| 帧头复位 | 80 位 × 1.25 µs | 100 µs（要求 > 50 µs ✔） |
+| 帧尾复位 | 80 位 × 1.25 µs | 100 µs（保证最后一位是 1 时也能锁存） |
+| DMA 缓冲区 | 80 + 30 × 24 + 80 | 880 × `uint16_t` = 1760 B |
+| 整条刷新耗时 | 880 × 1.25 µs | 1.1 ms |
 
-`WS2812_SetColor(num, r, g, b)` 把 24 bit 按 **GRB** 顺序逐位转成 64/36 写入 `RGB_buffur`，高位先发；`WS2812_Show()` 一次性用 `HAL_TIM_PWM_Start_DMA()` 打出去；`HAL_TIM_PWM_PulseFinishedCallback()` 里 `Stop_DMA` 收尾。
+`WS2812_SetColor(num, r, g, b)` 把 24 bit 按 **GRB** 顺序逐位转成 64/36 写入 `RGB_buffur`（跳过帧头 80 个 0），高位先发；`WS2812_Show()` 一次性用 `HAL_TIM_PWM_Start_DMA()` 打出去；`HAL_TIM_PWM_PulseFinishedCallback()` 里 `Stop_DMA` 收尾。
 
 #### 灯带是 5 V 供电，注意两点
 
