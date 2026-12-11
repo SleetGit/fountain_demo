@@ -26,7 +26,7 @@ uint32_t light = 0;
 // 【要改时间就改这一行】字段顺序：年, 月, 日, 星期, 时, 分, 秒
 //   · 当 DS1302_SET_TIME_ON_BOOT = 1 时，它就是"要写进芯片的时间"；
 //   · 平时它是读回来之后的当前时间快照（OLED 显示的就是它）。
-DS1302_Time_t now_time = {2026, 11, 24, 2, 23, 44, 0};
+DS1302_Time_t now_time = {2026, 12, 11, 5, 23, 38, 0};
 volatile uint8_t flag_1s = 0;                          // 1 秒到点标志（中断里置位，主循环清零）
 volatile uint8_t flag_100ms = 0;                       // 100 ms 到点标志（中断里置位，主循环清零）
 volatile uint8_t flag_500ms = 0;                       // 500 ms 到点标志（串口上报用）
@@ -36,6 +36,8 @@ volatile uint8_t flag_10ms = 0;                        // 10 ms 到点标志（�
  * （标志名沿用了 500，实际周期由这个宏决定；注意 TIM4 计数在 2000 处归零） */
 #define UART_REPORT_MS   1000u
 uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR_UNSTABLE / DS1302_ERR_BAD_BCD
+uint8_t rtc_was_halted = 0;                            // 上电时是否停振（CH=1）
+uint8_t rtc_set_ret = 0;                               // 上电写时间的返回值（0=写入并校验通过）
 
 /* ---------------- 【改时间就用这里，两步走】 ----------------
  *  1) 把下面宏改成 1，并把文件上方 now_time 那一行的初值改成你要的时间，烧录一次；
@@ -45,7 +47,7 @@ uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR
  *     · 断电后   -> 靠纽扣电池保留，没电池就归零。
  *  平时保持 0 即可。
  * ------------------------------------------------------- */
-#define DS1302_SET_TIME_ON_BOOT 0
+#define DS1302_SET_TIME_ON_BOOT 1
 
 /* ---------------- 水泵循环演示 ----------------
  *  PUMP_CYCLE_DEMO=1 时，水泵按“工作 PUMP_ON_MS → 停 PUMP_OFF_MS”无限循环。
@@ -139,15 +141,20 @@ void run()
      * BT_Printf 内部是 DMA 发送，调用即返回；上一帧没发完就直接丢弃，
      * 所以主循环不会被串口拖慢，OLED 也不会卡。 */
     if (flag_500ms == 1) {
+        uint8_t rtc_raw[7] = {0};
         flag_500ms = 0;
-        (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu\r\n",
+        DS1302_GetLastRaw(rtc_raw);
+        /* 末尾的 S= 是秒寄存器原始值（BCD）。它不动 = 芯片没走，
+         * 它一直在变 = RTC 正常，问题只可能在显示。 */
+        (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu S=%02X\r\n",
                          (unsigned) now_time.hour,
                          (unsigned) now_time.minute,
                          (unsigned) now_time.second,
                          (unsigned) (voltage_mv / 1000u),
                          (unsigned) (voltage_mv % 1000u),
                          (unsigned) light,
-                         (unsigned long) BT_RxFrames());
+                         (unsigned long) BT_RxFrames(),
+                         (unsigned) rtc_raw[0]);
     }
 
     /* 键盘：TIM4 每 10 ms 置一次 flag_10ms，扫一次（内部含 20 ms 消抖） */
@@ -261,9 +268,16 @@ void user_main_init()
     // ---------------- DS1302 实时时钟 ----------------
     DS1302_Init();
 
+    /* ① 先处理"停振"：新芯片 / 掉过电池 / 从没写过时间时，08h 的 CH 位是 1，
+     *    振荡器是关着的，时间寄存器不会自增 —— 典型表现就是"时间不更新"，
+     *    而且读出来的还是合法 BCD，状态码照样是 OK，看不出错。
+     *    所以上电第一件事就是把 CH 清掉。 */
+    rtc_was_halted = DS1302_StartOscillator();
+
 #if DS1302_SET_TIME_ON_BOOT
-    /* 必须先写后读：下面的 GetTime 会把 now_time 覆盖掉 */
-    (void)DS1302_SetTime(&now_time);   // 内部读回校验，写不进去屏上秒位显示 ##
+    /* ② 必须先写后读：下面的 GetTime 会把 now_time 覆盖掉。
+     *    返回值一定要留：非 0 = 写进去又读不回来，也就是 CE/SCLK/DAT 至少有一根不通。 */
+    rtc_set_ret = DS1302_SetTime(&now_time);
 #endif
 
     rtc_status = DS1302_GetTime(&now_time);   // 开机先读一次，避免首屏空值
@@ -276,6 +290,20 @@ void user_main_init()
     /* 上电发一次。此刻 TX 一定空闲，所以这条一定能发出去；
      * 之后再发要等上一帧发完（DMA），否则 BT_Printf 返回 1 丢弃。 */
     (void) BT_Printf("\r\n=== fountain_demo ready | USART2 115200 8N1 | PA2=TX PA3=RX ===\r\n");
+
+    /* RTC 自检：把"上电是否停振 / 写时间结果 / 读状态 / 7 个原始寄存器"一次打出来。
+     * 接线错、芯片没响应、振荡器没起振，这三种情况从这一行就能分开：
+     *   全 00 / 全 7F -> 总线没通（CE/SCLK/DAT 接错或没接）
+     *   raw 秒位 bit7 一直是 1 -> 停振，晶振或电池有问题
+     *   raw 在变但屏不动 -> 显示逻辑问题，不是 RTC 问题 */
+    {
+        uint8_t raw[7] = {0};
+        DS1302_GetLastRaw(raw);
+        (void) BT_Printf("[RTC] halted=%u set=%u st=%u raw=%02X %02X %02X %02X %02X %02X %02X\r\n",
+                         (unsigned) rtc_was_halted, (unsigned) rtc_set_ret, (unsigned) rtc_status,
+                         (unsigned) raw[0], (unsigned) raw[1], (unsigned) raw[2], (unsigned) raw[3],
+                         (unsigned) raw[4], (unsigned) raw[5], (unsigned) raw[6]);
+    }
 
     // ---------------- 4×4 矩阵键盘 ----------------
     Keypad_Init();                 // 行置空闲电平；扫描由 flag_10ms 驱动

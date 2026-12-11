@@ -360,6 +360,31 @@ uint8_t DS1302_IsHalted(void)
 }
 
 /**
+  * @brief 若时钟停振（08h 的 bit7 = CH = 1）则清掉 CH，让 32.768kHz 振荡器起振
+  * @return 1 = 调用前处于停振状态（已尝试启动）；0 = 本来就在走
+  *
+  * @note 新芯片、掉过电池、或者从来没写过时间时，CH 通常是 1。
+  *       此时时间寄存器**不会自增**，读多少次都是同一个值 ——
+  *       表现出来就是"时间不更新"，而且因为数据是合法 BCD，
+  *       驱动也报不出错（状态码仍是 DS1302_OK）。
+  *       这里只动 CH 位，不改其它时间寄存器。
+  */
+uint8_t DS1302_StartOscillator(void)
+{
+    uint8_t sec = DS1302_ReadReg(DS1302_REG_SEC);
+
+    if ((sec & 0x80) == 0) {
+        return 0;
+    }
+
+    DS1302_WriteReg(DS1302_REG_WP, 0x00);                    // 解除写保护
+    DS1302_WriteReg(DS1302_REG_SEC, (uint8_t)(sec & 0x7F));   // CH = 0，起振
+    DS1302_WriteReg(DS1302_REG_WP, 0x80);                    // 恢复写保护
+
+    return 1;
+}
+
+/**
   * @brief 取上一次成功读时间时用的原始字节（调试用）
   * @param raw raw[0]=秒 raw[1]=分 raw[2]=时 raw[3]=日 raw[4]=月 raw[5]=星期 raw[6]=年
   * @note  这份数据和 now_time 来自同一次读取，所以调试行和显示行永远对得上
