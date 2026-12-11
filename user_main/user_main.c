@@ -51,7 +51,7 @@ uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR
  *  PUMP_CYCLE_DEMO=1 时，水泵按“工作 PUMP_ON_MS → 停 PUMP_OFF_MS”无限循环。
  *  状态机由 flag_100ms 推进，不要改成 delay_ms（主循环一停，屏幕就冻结了）。
  * ------------------------------------------------------- */
-#define PUMP_CYCLE_DEMO       0          // 1=开启循环演示  0=关闭
+#define PUMP_CYCLE_DEMO       1          // 1=开启循环演示  0=关闭
 #define PUMP_CYCLE_DUTY       100        // 工作时的转速 0~100（%）
 #define PUMP_ON_MS            5000u      // 每次工作多久（毫秒）
 #define PUMP_OFF_MS           5000u      // 每次停止多久（毫秒）
@@ -178,9 +178,16 @@ void run()
  * @brief  更新 WS2812 灯带显示（前 30 颗点亮为绿色）
  * @note   灯带内部锁存，不断电就一直保持最后一帧；
  *         要真正熄灭必须发全 0 再 Show() 一次。
+ *
+ *         ★ 只在颜色变化时调用一次，不要放进 run() 里反复刷：
+ *           一帧要 1ms 才发完，期间改 RGB_buffur 或重启 DMA 都会让这一帧错位，
+ *           表现就是灯乱闪/颜色错。
  */
 void WS2812_Updata(void)
 {
+    if (WS2812_IsBusy()) {
+        return;                  // 正在发：此刻改 RGB_buffur 会把这一帧搞坏
+    }
     for (uint8_t i = 0; i < Led_Num; i++) {   // 灯数改 WS2812.h 的 Led_Num
         WS2812_SetColor(i, 0, 24, 0);
     }
@@ -279,6 +286,11 @@ void user_main_init()
 
     // ---------------- 4×4 矩阵键盘 ----------------
     Keypad_Init();                 // 行置空闲电平；扫描由 flag_10ms 驱动
+
+    // ---------------- WS2812 灯带 ----------------
+    /* 颜色是固定的，所以整机只发一帧。灯带会锁存住，不需要周期刷新。
+     * 千万别放进 run()：一帧 1ms 发不完，主循环反复调用会导致帧错位、灯乱闪。 */
+    WS2812_Updata();
 
     HAL_ADCEx_Calibration_Start(&hadc1);
     HAL_ADC_Start_DMA(&hadc1, (uint32_t *) adc_dma_buffer, ADC_BUFFER_SIZE);

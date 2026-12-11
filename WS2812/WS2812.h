@@ -15,6 +15,10 @@ extern uint16_t RGB_buffur[Reste_Data + Led_Num * Led_Data_Len];
 void WS2812_SetColor(uint8_t num, uint8_t r, uint8_t g, uint8_t b);
 
 // 将缓存里的数据发送给 WS2812
+// 注意：一帧要 1ms 才发完，发完之前的调用会被直接丢弃（不会重启 DMA）
 void WS2812_Show(void);
+
+// 1 = 上一帧还在发；此时不要改 RGB_buffur
+uint8_t WS2812_IsBusy(void);
 
 #endif
