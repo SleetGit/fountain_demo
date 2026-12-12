@@ -163,10 +163,3 @@ cmake --build cmake-build-debug -j
 openocd -f interface/cmsis-dap.cfg -f target/stm32f1x.cfg `
   -c "program cmake-build-debug/fountain_demo.elf verify reset exit"
 ```
-
-## 9. 后续可加
-
-- [ ] 键盘控制亮度/颜色/水泵
-- [ ] 灯带呼吸、流水效果
-- [ ] 光强改用 ADC 读模拟值
-- [ ] 运行时改时间，不用两步烧录
