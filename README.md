@@ -158,8 +158,6 @@ fountain_demo/
 - 自定义模块在 `Application/User/Modules` 组里（8 个 .c）
 - 头文件路径已加：`delay / user_main / OLED/Inc / OLED/Src / WS2812 / DS1302 / TB6612 / BT_uart / Keypad4x4`
 
-> ⚠️ 用 CubeMX 重新生成工程后，Keil 的文件组和头文件路径会被重置，需要在 Keil 里重新添加（或手动改 `.uvprojx`）。
-
 ### 8.2 CLion + CMake（GCC）
 
 ```powershell
