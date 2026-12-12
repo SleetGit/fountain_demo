@@ -14,6 +14,18 @@ Release/
 *.su
 *.lst
 
+# Keil MDK 构建产物
+MDK-ARM/*/Objects/
+MDK-ARM/*/Listings/
+*.axf
+*.crf
+*.dep
+*.lnp
+*.iex
+*.sct
+*.build_log.htm
+*.uvguix.*
+
 # IDE 本地配置
 .idea/
 .vscode/

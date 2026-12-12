@@ -148,6 +148,20 @@ fountain_demo/
 
 ## 8. 构建与烧录
 
+工程同时支持 **Keil MDK** 和 **CLion + CMake** 两套环境，源码共用。
+
+### 8.1 Keil MDK（AC6）
+
+打开 `MDK-ARM/fountain_demo.uvprojx`，F7 编译，F8 下载。
+
+- 编译器 AC6（armclang），C11
+- 自定义模块在 `Application/User/Modules` 组里（8 个 .c）
+- 头文件路径已加：`delay / user_main / OLED/Inc / OLED/Src / WS2812 / DS1302 / TB6612 / BT_uart / Keypad4x4`
+
+> ⚠️ 用 CubeMX 重新生成工程后，Keil 的文件组和头文件路径会被重置，需要在 Keil 里重新添加（或手动改 `.uvprojx`）。
+
+### 8.2 CLion + CMake（GCC）
+
 ```powershell
 cd fountain_demo
 cmake -B cmake-build-debug -DCMAKE_BUILD_TYPE=Debug
@@ -163,3 +177,12 @@ cmake --build cmake-build-debug -j
 openocd -f interface/cmsis-dap.cfg -f target/stm32f1x.cfg `
   -c "program cmake-build-debug/fountain_demo.elf verify reset exit"
 ```
+
+### 8.3 两套环境的差异
+
+| 项 | Keil AC6 | GCC |
+|---|---|---|
+| 源文件列表 | `.uvprojx` 里显式列出 | `CMakeLists.txt` 里显式列出 |
+| `Core/Src/syscalls.c`、`sysmem.c` | 不含 | 包含（newlib 需要） |
+| 启动文件 | `MDK-ARM/startup_stm32f103xb.s` | `Core/Startup/startup_stm32f103c8tx.s` |
+| ROM / RAM | 40.5 KB / 5.7 KB | 46.9 KB / 6.3 KB |

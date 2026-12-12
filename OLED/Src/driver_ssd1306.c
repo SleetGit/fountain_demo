@@ -320,6 +320,8 @@ int16_t OLED_DrawPoint(uint16_t x, uint16_t y, uint32_t color)
     } else {
         return -1;
     }
+
+    return 0;
 }
 
 
