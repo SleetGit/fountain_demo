@@ -26,7 +26,6 @@ volatile uint32_t adc_count = 0;  // 2 秒窗口内累加的样本个数
 volatile uint32_t light = 0;
 // 【要改时间就改这一行】字段顺序：年, 月, 日, 星期, 时, 分, 秒
 //   · 当 DS1302_SET_TIME_ON_BOOT = 1 时，它就是"要写进芯片的时间"；
-//   · 平时它是读回来之后的当前时间快照（OLED 显示的就是它）。
 DS1302_Time_t now_time = {2026, 12, 11, 5, 23, 57, 0};
 volatile uint8_t flag_1s = 0;                          // 1 秒到点标志（中断里置位，主循环清零）
 volatile uint8_t flag_100ms = 0;                       // 100 ms 到点标志（中断里置位，主循环清零）
@@ -37,21 +36,8 @@ volatile uint8_t flag_10ms = 0;                        // 10 ms 到点标志（�
  * （标志名沿用了 500，实际周期由这个宏决定；注意 TIM4 计数在 2000 处归零） */
 #define UART_REPORT_MS   1000u
 uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR_UNSTABLE / DS1302_ERR_BAD_BCD
+#define DS1302_SET_TIME_ON_BOOT 0//改时间标志位1改，改完需要改回0，避免每次上电都改时间
 
-/* ---------------- 【改时间就用这里，两步走】 ----------------
- *  1) 把下面宏改成 1，并把文件上方 now_time 那一行的初值改成你要的时间，烧录一次；
- *  2) 把宏改回 0，再烧录一次。
- *  之后就再也不写时间了，DS1302 自己走：
- *     · 板子不断电 -> 一直走；
- *     · 断电后   -> 靠纽扣电池保留，没电池就归零。
- *  平时保持 0 即可。
- * ------------------------------------------------------- */
-#define DS1302_SET_TIME_ON_BOOT 0
-
-/* ---------------- 水泵循环演示 ----------------
- *  PUMP_CYCLE_DEMO=1 时，水泵按“工作 PUMP_ON_MS → 停 PUMP_OFF_MS”无限循环。
- *  状态机由 flag_100ms 推进，不要改成 delay_ms（主循环一停，屏幕就冻结了）。
- * ------------------------------------------------------- */
 #define PUMP_CYCLE_DEMO       1          // 1=开启循环演示  0=关闭
 #define PUMP_CYCLE_DUTY       100        // 工作时的转速 0~100（%）
 #define PUMP_ON_MS            5000u      // 每次工作多久（毫秒）
@@ -83,8 +69,7 @@ int user_main()
     while (1) {
         run();
     }
-
-    return 0; // 死循环不会走到这里，仅用于消除 "control reaches end of non-void function" 警告
+    return 0;
 }
 
 /**
@@ -133,75 +118,101 @@ static void pump_100ms_tick(void)
 
 void run()
 {
-    /* RTC：每秒同步一次（读一次约 6 ms，放中断里不合适） */
-    if (flag_1s == 1) {
-        flag_1s = 0;
-        DS1302_Time_t fresh;
-        uint8_t st = DS1302_GetTime(&fresh);
-        rtc_status = st;
-        if (st == DS1302_OK) {
-            now_time = fresh;    // 读到坏数据就保持上次好值，屏上秒位显示 --
-        }
 
-        /* WS2812：每秒换一种原色（红 → 绿 → 蓝 → 红 ……）
-         * 一帧只要 1ms，和 1 秒的节拍差三个数量级，不会忙；
-         * 万一真的在忙（返回值 1），这次就不推进序号，下一秒发同一个颜色。 */
-        {
-            uint8_t next = (uint8_t) ((s_ws2812_idx + 1u) % 3u);
+    /* ---------------- 任务槽轮询 ----------------
+     * 每进一次 run() 只处理一个 case，处理完就轮到下一个，5 之后回到 0。
+     * 主循环频率远高于各任务的节拍（10 ms / 100 ms / 1 s），一个 6 槽循环
+     * 撑死几微秒；而且标志是 TIM4 中断置的，这一轮没轮到它也不会丢。 */
+    static uint8_t s_slot = 0;
 
-            if (WS2812_Updata(s_ws2812_rgb[next][0],
-                              s_ws2812_rgb[next][1],
-                              s_ws2812_rgb[next][2]) == 0) {
-                s_ws2812_idx = next;
+    switch (s_slot) {
+    case 0:
+        /* ---------------- RTC + 灯带：1 秒 ---------------- */
+        if (flag_1s == 1) {
+            flag_1s = 0;
+            DS1302_Time_t fresh;
+            uint8_t st = DS1302_GetTime(&fresh);
+            rtc_status = st;
+            if (st == DS1302_OK) {
+                now_time = fresh;    // 读到坏数据就保持上次好值，屏上秒位显示 --
+            }
+
+            /* WS2812：每秒换一种原色（红 → 绿 → 蓝 → 红 ……）
+             * 一帧只要 1ms，和 1 秒的节拍差三个数量级，不会忙；
+             * 万一真的在忙（返回值 1），这次就不推进序号，下一秒发同一个颜色。 */
+            {
+                uint8_t next = (uint8_t) ((s_ws2812_idx + 1u) % 3u);
+
+                if (WS2812_Updata(s_ws2812_rgb[next][0],
+                                  s_ws2812_rgb[next][1],
+                                  s_ws2812_rgb[next][2]) == 0) {
+                    s_ws2812_idx = next;
+                }
             }
         }
-    }
+        break;
 
-    /* 屏幕：TIM4 每 100 ms 置一次 flag_100ms，主循环轮询到就刷一帧。 */
-    if (flag_100ms == 1) {
-        flag_100ms = 0;
-        OLED_Updata();          // 先刷屏，再动电机
-        pump_100ms_tick();
-    }
-
-    /* 串口：TIM4 每 500 ms 置一次 flag_500ms，这里投递一帧状态。
-     * BT_Printf 内部是 DMA 发送，调用即返回；上一帧没发完就直接丢弃，
-     * 所以主循环不会被串口拖慢，OLED 也不会卡。 */
-    if (flag_500ms == 1) {
-        flag_500ms = 0;
-        (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu\r\n",
-                         (unsigned) now_time.hour,
-                         (unsigned) now_time.minute,
-                         (unsigned) now_time.second,
-                         (unsigned) (voltage_mv / 1000u),
-                         (unsigned) (voltage_mv % 1000u),
-                         (unsigned) light,
-                         (unsigned long) BT_RxFrames());
-    }
-
-    /* 键盘：TIM4 每 10 ms 置一次 flag_10ms，扫一次（内部含 20 ms 消抖） */
-    if (flag_10ms == 1) {
-        flag_10ms = 0;
-        Keypad_ScanTask();
-    }
-
-    /* 键盘事件：取到"新按下的键"就通过串口报一下（1~16） */
-    {
-        uint8_t key = Keypad_GetKey();
-        if (key != KEYPAD_KEY_NONE) {
-            (void) BT_Printf("KEY %u\r\n", (unsigned) key);
+    case 1:
+        /* ---------------- 屏幕 + 水泵状态机：100 ms ---------------- */
+        if (flag_100ms == 1) {
+            flag_100ms = 0;
+            OLED_Updata();          // 先刷屏，再动电机
+            pump_100ms_tick();
         }
+        break;
+
+    case 2:
+        /* ---------------- 串口周期上报：1 秒 ---------------- */
+        if (flag_500ms == 1) {
+            flag_500ms = 0;
+            (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu\r\n",
+                             (unsigned) now_time.hour,
+                             (unsigned) now_time.minute,
+                             (unsigned) now_time.second,
+                             (unsigned) (voltage_mv / 1000u),
+                             (unsigned) (voltage_mv % 1000u),
+                             (unsigned) light,
+                             (unsigned long) BT_RxFrames());
+        }
+        break;
+
+    case 3:
+        /* ---------------- 键盘扫描：10 ms ---------------- */
+        if (flag_10ms == 1) {
+            flag_10ms = 0;
+            Keypad_ScanTask();
+        }
+        break;
+
+    case 4:
+        /* ---------------- 键盘事件：取到新按键就报一下（1~16） ---------------- */
+        {
+            uint8_t key = Keypad_GetKey();
+            if (key != KEYPAD_KEY_NONE) {
+                (void) BT_Printf("KEY %u\r\n", (unsigned) key);
+            }
+        }
+        break;
+
+    case 5:
+        /* ---------------- 串口接收：收到什么回什么 ---------------- */
+        {
+            uint8_t  rx[BT_RX_DMA_SIZE];
+            uint16_t n = BT_Read(rx, (uint16_t) (sizeof(rx) - 1u));
+            if (n > 0u) {
+                rx[n] = '\0';
+                (void) BT_Printf("RX(%u): %s\r\n", (unsigned) n, (const char *) rx);
+            }
+        }
+        break;
+
+    default:
+        s_slot = 0;
+        break;
     }
 
-    /* 串口接收：收到什么就回什么（同样走 DMA，不阻塞） */
-    {
-        uint8_t  rx[BT_RX_DMA_SIZE];
-        uint16_t n = BT_Read(rx, (uint16_t) (sizeof(rx) - 1u));
-        if (n > 0u) {
-            rx[n] = '\0';
-            (void) BT_Printf("RX(%u): %s\r\n", (unsigned) n, (const char *) rx);
-        }
-    }
+    /* 轮到下一个槽（共 6 个：0~5） */
+    s_slot = (uint8_t) ((s_slot + 1u) % 6u);
 }
 /**
  * @brief  更新 WS2812 灯带为指定颜色（全部 30 颗同色）
@@ -252,11 +263,7 @@ void OLED_Updata_light(void)
     OLED_DrawStr(0, 16, "Light:", MEDIUM, 0);
     OLED_DrawNum(48, 16, light, MEDIUM, 0);
 }
-/**
- * @brief  显示日期行：Date:26-11-24
- * @note   MEDIUM 字体 8 像素宽，"Date:" 占 x=0~39，
- *         后面三组两位数字落在 48 / 72 / 96，分隔符在 64 / 88，总宽 112 < 128
- */
+
 void OLED_Updata_Date(void)
 {
     OLED_DrawStr(0, 32, "Date:", MEDIUM, 0);
@@ -296,9 +303,7 @@ void user_main_init()
 {
     HAL_TIM_Base_Start_IT(&htim4);
     OLED_Init();
-    delay_init(72);              // DS1302 位操作延时依赖它，必须排在 DS1302_Init() 之前
-
-    // ---------------- DS1302 实时时钟 ----------------
+    delay_init(72);
     DS1302_Init();
 
 #if DS1302_SET_TIME_ON_BOOT
@@ -307,26 +312,17 @@ void user_main_init()
 #endif
 
     rtc_status = DS1302_GetTime(&now_time);   // 开机先读一次，避免首屏空值
+    TB6612_Init();
 
-    // ---------------- 水泵（TB6612，单方向） ----------------
-    TB6612_Init();                 // 引脚与 TIM3 由 CubeMX 生成，这里只启 PWM 并保持停机
-
-    // ---------------- 串口（USART2，DMA 收发） ----------------
-    BT_Init();                     // 挂上接收 DMA + 空闲中断
-    /* 上电发一次。此刻 TX 一定空闲，所以这条一定能发出去；
-     * 之后再发要等上一帧发完（DMA），否则 BT_Printf 返回 1 丢弃。 */
+    BT_Init();
     (void) BT_Printf("\r\n=== fountain_demo ready | USART2 115200 8N1 | PA2=TX PA3=RX ===\r\n");
-
-    // ---------------- 4×4 矩阵键盘 ----------------
-    Keypad_Init();                 // 行置空闲电平；扫描由 flag_10ms 驱动
-
+    Keypad_Init();
+    HAL_ADCEx_Calibration_Start(&hadc1);
+    HAL_ADC_Start_DMA(&hadc1, (uint32_t *) adc_dma_buffer, ADC_BUFFER_SIZE);
     // ---------------- WS2812 灯带 ----------------
     /* 上电先亮第一种颜色（红），之后每 1 秒由 flag_1s 换色。
      * 注意不要放进 run() 无条件调用：一帧 1ms 发不完，反复调用会导致帧错位。 */
     (void) WS2812_Updata(s_ws2812_rgb[0][0], s_ws2812_rgb[0][1], s_ws2812_rgb[0][2]);
-
-    HAL_ADCEx_Calibration_Start(&hadc1);
-    HAL_ADC_Start_DMA(&hadc1, (uint32_t *) adc_dma_buffer, ADC_BUFFER_SIZE);
 }
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
@@ -335,9 +331,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         TIM4_tick_ms++;
 
         if (TIM4_tick_ms % 10 == 0) {
-            /* 每 10 ms 把 64 点的 DMA 缓冲区整个累加一次。
-             * 2 秒窗口内一共累加 200 次 × 64 = 12800 个样本，
-             * 最大 12800 × 4095 ≈ 5.2e7，uint32_t 装得下。 */
             for (int i = 0; i < ADC_BUFFER_SIZE; i++) {
                 adc_sum += adc_dma_buffer[i];
             }
@@ -345,7 +338,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             flag_10ms = 1;         // 键盘扫描 10 ms 一拍
         }
 
-        if (TIM4_tick_ms % 50 == 0) {
+        if (TIM4_tick_ms % 50 == 0) {  // 50 ms 采光照传感器一次
             if (HAL_GPIO_ReadPin(LIGHT_IN_GPIO_Port, LIGHT_IN_Pin) == GPIO_PIN_SET) {
                 light = 1;
             } else {
@@ -357,7 +350,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             flag_100ms = 1;        // 刷屏要 ~25 ms 阻塞 I2C，交给主循环做
         }
 
-        if (TIM4_tick_ms % UART_REPORT_MS == 0) {
+        if (TIM4_tick_ms % 500 == 0) {
             flag_500ms = 1;        // 串口上报：主循环里 DMA 发送，不阻塞
         }
 
@@ -381,7 +374,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             }
             adc_sum      = 0;
             adc_count    = 0;
-            TIM4_tick_ms = 0;      // 计数归零：防溢出，同时固定取模循环点
+            TIM4_tick_ms = 0;
         }
     }
 }
