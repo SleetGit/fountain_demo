@@ -1,6 +1,8 @@
 /**
   * @file BT_uart.h
-  * @brief USART2 串口收发，DMA 发送 + DMA/空闲中断接收，全程非阻塞
+  * @brief USART2 串口收发，DMA 发送 + DMA/空闲中断接收
+  * @author SleetGit
+  * @date 2026/12/02
   * @note  PA2 = TX、PA3 = RX，115200 8N1。发送忙时新帧丢弃，不等待。
   */
 #ifndef BT_UART_H

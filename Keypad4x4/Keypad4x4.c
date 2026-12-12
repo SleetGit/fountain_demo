@@ -1,6 +1,8 @@
 /**
   * @file Keypad4x4.c
   * @brief 4×4 矩阵键盘：逐行扫描 + 消抖 + 事件队列
+  * @author SleetGit
+  * @date 2026/12/02
   */
 
 #include "Keypad4x4.h"

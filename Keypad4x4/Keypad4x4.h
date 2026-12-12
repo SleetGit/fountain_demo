@@ -1,6 +1,8 @@
 /**
   * @file Keypad4x4.h
   * @brief 4×4 矩阵键盘（非阻塞扫描、消抖、事件队列）
+  * @author SleetGit
+  * @date 2026/12/02
   * @note  行 PB0–PB3 输出，列 PB4–PB7 输入上拉。逐行拉低读列，键值 1~16。
   */
 #ifndef KEYPAD4X4_H

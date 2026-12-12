@@ -1,6 +1,8 @@
 /**
   * @file user_main.c
-  * @brief 主程序：初始化、run() 任务槽、显示绘制、TIM4 回调
+  * @brief 用户主程序的入口文件
+  * @author SleetGit
+  * @date 2026/11/21
   */
 
 /*

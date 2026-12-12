@@ -1,6 +1,8 @@
 /**
   * @file DS1302.c
-  * @brief DS1302 三线位操作驱动
+  * @brief DS1302 三线实时时钟驱动
+  * @author SleetGit
+  * @date 2026/11/24
   */
 
 #include "DS1302.h"

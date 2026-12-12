@@ -1,6 +1,8 @@
 /**
   * @file BT_uart.c
   * @brief USART2 串口收发：DMA 发送 + DMA/空闲中断接收
+  * @author SleetGit
+  * @date 2026/12/02
   */
 
 #include "BT_uart.h"

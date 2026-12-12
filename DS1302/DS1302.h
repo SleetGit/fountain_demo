@@ -1,6 +1,8 @@
 /**
   * @file DS1302.h
   * @brief DS1302 实时时钟驱动（三线位操作）
+  * @author SleetGit
+  * @date 2026/11/24
   * @note  CE=PA7、SCLK=PA4、DAT=PA5。需要 32.768kHz 晶振 + 纽扣电池。
   */
 #ifndef __DS1302_H

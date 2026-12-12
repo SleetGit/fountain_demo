@@ -1,6 +1,8 @@
 /**
   * @file TB6612.c
   * @brief TB6612FNG 电机驱动（水泵，单方向）
+  * @author SleetGit
+  * @date 2026/11/25
   */
 
 #include "TB6612.h"

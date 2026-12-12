@@ -1,6 +1,8 @@
 /**
   * @file TB6612.h
   * @brief TB6612FNG 直流电机驱动（水泵，单方向）
+  * @author SleetGit
+  * @date 2026/11/25
   * @note  真值表：IN1=1 IN2=0 正转，IN1=0 IN2=0 滑行停止，IN1=1 IN2=1 短路刹车。
   *        外设（TIM3 + PA6/PB10/PB11/PB12）由 CubeMX 生成，本驱动只做 PWM 与电平控制。
   */
