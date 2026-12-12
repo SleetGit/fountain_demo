@@ -23,6 +23,7 @@ MDK-ARM/*/Listings/
 *.lnp
 *.iex
 *.sct
+*.htm
 *.build_log.htm
 *.uvguix.*
 
