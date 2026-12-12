@@ -1,8 +1,6 @@
 /**
   * @file BT_uart.c
-  * @brief USART2 串口收发实现（DMA 发送 + DMA/空闲中断接收）
-  * @author SleetGit
-  * @date 2026/12/02
+  * @brief USART2 串口收发：DMA 发送 + DMA/空闲中断接收
   */
 
 #include "BT_uart.h"
@@ -11,21 +9,16 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-static uint8_t  s_rx_dma[BT_RX_DMA_SIZE];        // DMA 直接往这里落数据
-static char     s_tx_buf[BT_TX_BUF_SIZE];        // DMA 发送期间必须保持有效
+static uint8_t  s_rx_dma[BT_RX_DMA_SIZE];        // DMA 落地区
+static char     s_tx_buf[BT_TX_BUF_SIZE];        // 发送缓冲，DMA 期间不可改写
 
-static uint8_t  s_frame[BT_RX_DMA_SIZE];         // 从 DMA 区拷出来的一帧
+static uint8_t  s_frame[BT_RX_DMA_SIZE];         // 拷出来的一帧
 static volatile uint16_t s_frame_len   = 0;
-static volatile uint8_t  s_frame_ready = 0;      // 1 = 有一帧等着主循环取
+static volatile uint8_t  s_frame_ready = 0;      // 1 = 有一帧待取
 static volatile uint8_t  s_tx_busy     = 0;      // 1 = DMA 正在发
 static volatile uint32_t s_rx_frames   = 0;
 
-/**
-  * @brief 重新挂上接收
-  * @note  空闲事件触发时 HAL 已经把 DMA 停掉、RxState 复位成 READY，
-  *        所以必须在回调里重新调用一次 ReceiveToIdle，否则只能收到第一帧。
-  *        顺便关掉半传输中断：不关的话一帧超过 BT_RX_DMA_SIZE/2 字节会被拆成两次回调。
-  */
+// 重新挂上接收。空闲事件后 HAL 会停掉 DMA，必须重开；顺带关半传输中断
 static void bt_rx_arm(UART_HandleTypeDef *huart)
 {
     if (HAL_UARTEx_ReceiveToIdle_DMA(huart, s_rx_dma, BT_RX_DMA_SIZE) != HAL_OK) {
@@ -50,7 +43,7 @@ int BT_Send(const void *data, uint16_t len)
         return -1;
     }
     if (s_tx_busy) {
-        return 1;                    // 上一帧还没发完：直接放弃，绝不等
+        return 1;                    // 上一帧没发完，丢弃
     }
 
     memcpy(s_tx_buf, data, len);
@@ -71,7 +64,7 @@ int BT_Printf(const char *fmt, ...)
         return -1;
     }
     if (s_tx_busy) {
-        return 1;                    // 同上：忙就丢，不阻塞
+        return 1;
     }
 
     va_start(ap, fmt);
@@ -82,7 +75,7 @@ int BT_Printf(const char *fmt, ...)
         return -1;
     }
     if (len >= (int) BT_TX_BUF_SIZE) {
-        len = (int) BT_TX_BUF_SIZE - 1;      // 超长截断（vsnprintf 返回值是"想写多少"）
+        len = (int) BT_TX_BUF_SIZE - 1;      // 超长截断
     }
 
     s_tx_busy = 1;
@@ -101,7 +94,7 @@ uint16_t BT_Read(uint8_t *out, uint16_t max)
         return 0;
     }
 
-    __disable_irq();                 // 拷贝期间别让接收中断改 s_frame
+    __disable_irq();
     n = (s_frame_len < max) ? s_frame_len : max;
     memcpy(out, s_frame, n);
     s_frame_ready = 0;               // 只交付一次
@@ -120,19 +113,16 @@ uint32_t BT_RxFrames(void)
     return s_rx_frames;
 }
 
-/* ======================= HAL 回调 ======================= */
+/* -------- HAL 回调 -------- */
 
-/**
-  * @brief 收到一帧（总线空闲）或 DMA 收满
-  * @param Size 本次收到的字节数
-  */
+// 收到一帧（总线空闲或 DMA 收满）
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
     if (huart->Instance != USART2) {
         return;
     }
 
-    if ((Size > 0u) && (s_frame_ready == 0u)) {      // 上一帧还没被取走就先丢掉
+    if ((Size > 0u) && (s_frame_ready == 0u)) {      // 上一帧没取走就丢
         uint16_t n = (Size < BT_RX_DMA_SIZE) ? Size : BT_RX_DMA_SIZE;
         memcpy(s_frame, s_rx_dma, n);
         s_frame_len   = n;
@@ -140,12 +130,10 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
         s_rx_frames++;
     }
 
-    bt_rx_arm(huart);                                // 必须重新武装
+    bt_rx_arm(huart);
 }
 
-/**
-  * @brief DMA 发送完成
-  */
+// DMA 发送完成
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART2) {
@@ -153,10 +141,7 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
     }
 }
 
-/**
-  * @brief 串口出错（溢出/噪声/帧错误）：清标志并重新挂上接收
-  * @note  不处理的话出错后接收就停了，表现为"只能收到第一帧"
-  */
+// 出错后重新挂接收，否则只能收到第一帧
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART2) {

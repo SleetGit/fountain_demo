@@ -1,9 +1,30 @@
 /**
   * @file user_main.c
-  * @brief 用户主程序的入口文件
-  * @author SleetGit
-  * @date 2026/11/21
+  * @brief 主程序：初始化、run() 任务槽、显示绘制、TIM4 回调
   */
+
+/*
+                   _ooOoo_
+                  o8888888o
+                  88" . "88
+                  (| -_- |)
+                  O\  =  /O
+               ____/`---'\____
+             .'  \\|     |//  `.
+            /  \\|||  :  |||//  \
+           /  _||||| -:- |||||-  \
+           |   | \\\  -  /// |   |
+           | \_|  ''\---/''  |   |
+           \  .-\__  `-`  ___/-. /
+         ___`. .'  /--.--\  `. . __
+      ."" '<  `.___\_<|>_/___.'  >'"".
+     | | :  `- \`.;`\ _ /`;.`/ - ` : | |
+     \  \ `-.   \_ __\ /__ _/   .-` /  /
+======`-.____`-.___\_____/___.-`____.-'======
+                   `=---='
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            佛祖保佑       永无BUG
+*/
 
 #include "user_main.h"
 #include "delay.h"
@@ -43,11 +64,8 @@ uint8_t rtc_status = DS1302_OK;                        // DS1302_OK / DS1302_ERR
 #define PUMP_ON_MS            5000u      // 每次工作多久（毫秒）
 #define PUMP_OFF_MS           5000u      // 每次停止多久（毫秒）
 
-/* ---------------- WS2812 灯带：每 1 秒换一种原色 ----------------
- *  灯带是 **5V** 供电：单通道满亮（255）时 30 颗约 600mA，
- *  三通道全白约 1.8A —— 板子的 5V 还要带水泵，撑不住。
- *  所以亮度压到 64（单色约 150mA）。觉得暗就往上加，建议不超过 128。
- * ---------------------------------------------------------------- */
+// WS2812：5V 供电，亮度 64 时单色约 150mA，不宜超过 128
+
 #define WS2812_BRIGHTNESS     64u        // 0~255
 
 /* 红 / 绿 / 蓝 三原色（顺序即切换顺序） */
@@ -72,11 +90,8 @@ int user_main()
     return 0;
 }
 
-/**
-  * @brief 水泵循环服务：工作 → 停止 → 工作 ……（非阻塞）
-  * @note  由 run() 在 flag_100ms 到点时调用，用 100 ms 拍数计时；
-  *        不使用 delay_ms，所以抽水期间 OLED 照常刷新。
-  */
+// 水泵循环：工作 → 停止 → 工作，由 100 ms 节拍推进，不阻塞
+
 static void pump_100ms_tick(void)
 {
 #if PUMP_CYCLE_DEMO
@@ -119,113 +134,75 @@ static void pump_100ms_tick(void)
 void run()
 {
 
-    /* ---------------- 任务槽轮询 ----------------
-     * 每进一次 run() 只处理一个 case，处理完就轮到下一个，5 之后回到 0。
-     * 主循环频率远高于各任务的节拍（10 ms / 100 ms / 1 s），一个 6 槽循环
-     * 撑死几微秒；而且标志是 TIM4 中断置的，这一轮没轮到它也不会丢。 */
-    static uint8_t s_slot = 0;
-
-    switch (s_slot) {
-    case 0:
-        /* ---------------- RTC + 灯带：1 秒 ---------------- */
-        if (flag_1s == 1) {
-            flag_1s = 0;
-            DS1302_Time_t fresh;
-            uint8_t st = DS1302_GetTime(&fresh);
-            rtc_status = st;
-            if (st == DS1302_OK) {
-                now_time = fresh;    // 读到坏数据就保持上次好值，屏上秒位显示 --
-            }
-
-            /* WS2812：每秒换一种原色（红 → 绿 → 蓝 → 红 ……）
-             * 一帧只要 1ms，和 1 秒的节拍差三个数量级，不会忙；
-             * 万一真的在忙（返回值 1），这次就不推进序号，下一秒发同一个颜色。 */
-            {
-                uint8_t next = (uint8_t) ((s_ws2812_idx + 1u) % 3u);
-
-                if (WS2812_Updata(s_ws2812_rgb[next][0],
-                                  s_ws2812_rgb[next][1],
-                                  s_ws2812_rgb[next][2]) == 0) {
-                    s_ws2812_idx = next;
-                }
-            }
+    /* RTC：每秒同步一次 */
+    if (flag_1s == 1) {
+        flag_1s = 0;
+        DS1302_Time_t fresh;
+        uint8_t st = DS1302_GetTime(&fresh);
+        rtc_status = st;
+        if (st == DS1302_OK) {
+            now_time = fresh;    // 读到坏数据就保持上次好值，屏上秒位显示 --
         }
-        break;
 
-    case 1:
-        /* ---------------- 屏幕 + 水泵状态机：100 ms ---------------- */
-        if (flag_100ms == 1) {
-            flag_100ms = 0;
-            OLED_Updata();          // 先刷屏，再动电机
-            pump_100ms_tick();
-        }
-        break;
-
-    case 2:
-        /* ---------------- 串口周期上报：1 秒 ---------------- */
-        if (flag_500ms == 1) {
-            flag_500ms = 0;
-            (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu\r\n",
-                             (unsigned) now_time.hour,
-                             (unsigned) now_time.minute,
-                             (unsigned) now_time.second,
-                             (unsigned) (voltage_mv / 1000u),
-                             (unsigned) (voltage_mv % 1000u),
-                             (unsigned) light,
-                             (unsigned long) BT_RxFrames());
-        }
-        break;
-
-    case 3:
-        /* ---------------- 键盘扫描：10 ms ---------------- */
-        if (flag_10ms == 1) {
-            flag_10ms = 0;
-            Keypad_ScanTask();
-        }
-        break;
-
-    case 4:
-        /* ---------------- 键盘事件：取到新按键就报一下（1~16） ---------------- */
+        /* WS2812：每秒换一种原色（红 → 绿 → 蓝 → 红 ……）
+         * 一帧只要 1ms，和 1 秒的节拍差三个数量级，不会忙；
+         * 万一真的在忙（返回值 1），这次就不推进序号，下一秒发同一个颜色。 */
         {
-            uint8_t key = Keypad_GetKey();
-            if (key != KEYPAD_KEY_NONE) {
-                (void) BT_Printf("KEY %u\r\n", (unsigned) key);
+            uint8_t next = (uint8_t) ((s_ws2812_idx + 1u) % 3u);
+
+            if (WS2812_Updata(s_ws2812_rgb[next][0],
+                              s_ws2812_rgb[next][1],
+                              s_ws2812_rgb[next][2]) == 0) {
+                s_ws2812_idx = next;
             }
         }
-        break;
-
-    case 5:
-        /* ---------------- 串口接收：收到什么回什么 ---------------- */
-        {
-            uint8_t  rx[BT_RX_DMA_SIZE];
-            uint16_t n = BT_Read(rx, (uint16_t) (sizeof(rx) - 1u));
-            if (n > 0u) {
-                rx[n] = '\0';
-                (void) BT_Printf("RX(%u): %s\r\n", (unsigned) n, (const char *) rx);
-            }
-        }
-        break;
-
-    default:
-        s_slot = 0;
-        break;
     }
 
-    /* 轮到下一个槽（共 6 个：0~5） */
-    s_slot = (uint8_t) ((s_slot + 1u) % 6u);
+    /* 屏幕：TIM4 每 100 ms 置一次 flag_100ms，主循环轮询到就刷一帧。 */
+    if (flag_100ms == 1) {
+        flag_100ms = 0;
+        OLED_Updata();          // 先刷屏，再动电机
+        pump_100ms_tick();
+    }
+
+    // 串口：TIM4 每 500 ms 置一次 flag_500ms，这里投递一帧状态。
+    if (flag_500ms == 1) {
+        flag_500ms = 0;
+        (void) BT_Printf("%02u:%02u:%02u V=%u.%03uV L=%u F=%lu\r\n",
+                         (unsigned) now_time.hour,
+                         (unsigned) now_time.minute,
+                         (unsigned) now_time.second,
+                         (unsigned) (voltage_mv / 1000u),
+                         (unsigned) (voltage_mv % 1000u),
+                         (unsigned) light,
+                         (unsigned long) BT_RxFrames());
+    }
+
+    /* 键盘：TIM4 每 10 ms 置一次 flag_10ms，扫一次（内部含 20 ms 消抖） */
+    if (flag_10ms == 1) {
+        flag_10ms = 0;
+        Keypad_ScanTask();
+    }
+
+    /* 键盘事件：取到"新按下的键"就通过串口报一下（1~16） */
+    {
+        uint8_t key = Keypad_GetKey();
+        if (key != KEYPAD_KEY_NONE) {
+            (void) BT_Printf("KEY %u\r\n", (unsigned) key);
+        }
+    }
+
+    /* 串口接收：收到什么就回什么（同样走 DMA，不阻塞） */
+    {
+        uint8_t  rx[BT_RX_DMA_SIZE];
+        uint16_t n = BT_Read(rx, (uint16_t) (sizeof(rx) - 1u));
+        if (n > 0u) {
+            rx[n] = '\0';
+            (void) BT_Printf("RX(%u): %s\r\n", (unsigned) n, (const char *) rx);
+        }
+    }
 }
-/**
- * @brief  更新 WS2812 灯带为指定颜色（全部 30 颗同色）
- * @param  r/g/b 0~255
- * @return 0 = 已发起一帧；1 = 上一帧还没发完，本次跳过
- *
- * @note   灯带内部锁存，不断电就一直保持最后一帧；
- *         要真正熄灭必须发全 0 再 Show() 一次。
- *
- *         ★ 一帧要 1ms 才发完，期间不能改 RGB_buffur、也不能重启 DMA，
- *           否则第一位被截断、整帧错位，表现就是灯乱闪/颜色错乱。
- *           所以这里先判忙，忙就整帧跳过（下次再发）。
- */
+// 灯带全部设为同一颜色，0 = 已发起，1 = 忙（跳过）。一帧 1ms 内不可改缓冲区
 int WS2812_Updata(uint8_t r, uint8_t g, uint8_t b)
 {
     if (WS2812_IsBusy()) {
@@ -273,13 +250,7 @@ void OLED_Updata_Date(void)
     OLED_DrawChar(88, 32, '-', MEDIUM, 0);
     OLED_DrawNum0(96, 32, now_time.day, MEDIUM, 0);
 }
-/**
- * @brief  显示时间行：Time:18:05:30
- * @note   秒位同时兼任状态指示：
- *           正常        -> 显示秒数
- *           -- (不稳定) -> 连读三次都不一致，总线接触不良
- *           ## (非法BCD) -> 芯片里是坏 BCD，计数器已经失效
- */
+// 时间行。秒位兼状态：正常显示秒数，-- 读数不稳，## 非法 BCD
 void OLED_Updata_Time(void)
 {
     OLED_DrawStr(0, 48, "Time:", MEDIUM, 0);
@@ -364,9 +335,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
         /* 每 2 秒结算一次：取整个窗口内所有样本的算术平均。
          *   平均 = adc_sum / adc_count
-         *   电压 = 平均 × 3300mV / 4095
-         * 平均比"取峰值"稳定得多：峰值会被个别尖峰（电机换向、电源毛刺）带偏，
-         * 而算术平均能把这些抵消掉。加了四舍五入，避免整数除法一直向下截断。 */
+         *   电压 = 平均 × 3300mV / 4095 */
         if (TIM4_tick_ms >= 2000) {
             if (adc_count > 0u) {
                 uint32_t avg = (adc_sum + adc_count / 2u) / adc_count;

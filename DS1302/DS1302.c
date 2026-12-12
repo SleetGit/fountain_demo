@@ -1,13 +1,6 @@
 /**
   * @file DS1302.c
-  * @brief DS1302 三线实时时钟驱动（CE / SCLK / DAT 位操作）
-  * @author SleetGit
-  * @date 2026/11/24
-  *
-  * @note 这个驱动里踩过的坑，都写在对应函数上方：
-  *       1) 连续访问之间 CE 要留 tCWH(4us)，否则后面的写会被芯片忽略；
-  *       2) 读 7 个寄存器要读两遍比对，否则跨进位时会读到"分新秒旧"的组合；
-  *       3) 判数据合法性必须看原始字节的半字节，不能看转换后的十进制。
+  * @brief DS1302 三线位操作驱动
   */
 
 #include "DS1302.h"
@@ -23,11 +16,7 @@
 #define DS1302_DAT_L()     HAL_GPIO_WritePin(DS1302_DAT_PORT,  DS1302_DAT_PIN,  GPIO_PIN_RESET)
 #define DS1302_DAT_READ()  HAL_GPIO_ReadPin(DS1302_DAT_PORT,   DS1302_DAT_PIN)
 
-// SCLK 每半个周期保持多久(us)：这个值是抗干扰的关键。
-//   DS1302 本身是静态器件，没有最低时钟频率要求，所以可以放心降速。
-//     1  -> 约 250kHz，杜邦线短(<10cm)时没问题，长线容易乱码
-//     10 -> 约 25kHz，长杜邦线/接触一般时的推荐值（当前）
-//     50 -> 约 5kHz，线特别烂/接触不良时的保底值
+// SCLK 半周期(us)：10 约 25kHz，长线/接触一般时用；线短可降到 1
 #define DS1302_HALF_US     10
 
 // DS1302 要求的三个传输间隔(us)
@@ -80,9 +69,8 @@ static void DS1302_DatIn(void)
     HAL_GPIO_Init(DS1302_DAT_PORT, &GPIO_InitStruct);
 }
 
-/**
-  * @brief 发一个字节（低位先发，上升沿被 DS1302 采样）
-  */
+// 发一个字节，低位先发
+
 static void DS1302_WriteByte(uint8_t dat)
 {
     for (uint8_t i = 0; i < 8; i++) {
@@ -102,9 +90,8 @@ static void DS1302_WriteByte(uint8_t dat)
     }
 }
 
-/**
-  * @brief 收一个字节（低位先收，下降沿后数据有效）
-  */
+// 收一个字节，低位先收
+
 static uint8_t DS1302_ReadByte(void)
 {
     uint8_t dat = 0;
@@ -145,19 +132,14 @@ static uint8_t DS1302_DecToBcd(uint8_t dec)
     return (uint8_t)(((dec / 10) << 4) | (dec % 10));
 }
 
-/**
-  * @brief 判断一个字节是不是合法 BCD（高、低半字节都必须 <= 9）
-  */
+// 判断是否为合法 BCD
 static uint8_t DS1302_IsBcd(uint8_t val)
 {
     return (((val >> 4) <= 9) && ((val & 0x0F) <= 9)) ? 1 : 0;
 }
 
-/**
-  * @brief 检查 7 个原始字节是否合法
-  * @note  关键点：不能"转成十进制再看范围"。0x1A 会被转成 20，看着完全合法，
-  *        但它是非法 BCD —— 芯片内部的 BCD 进位逻辑此时已经失效，会一直在坏值上乱加。
-  */
+// 检查 7 个原始字节是否合法。必须看半字节，0x1A 转成十进制是 20 看不出问题
+
 static uint8_t DS1302_IsRawValid(const uint8_t raw[7])
 {
     if (raw == NULL) return 0;
@@ -188,9 +170,8 @@ static void DS1302_RawToTime(const uint8_t raw[7], DS1302_Time_t *time)
     time->year   = (uint16_t)(2000 + DS1302_BcdToDec(raw[6]));
 }
 
-/**
-  * @brief 一次性读出 7 个寄存器的原始值（不做任何校验）
-  */
+// 读出 7 个原始字节，不做校验
+
 static void DS1302_ReadRaw(uint8_t raw[7])
 {
     raw[0] = DS1302_ReadReg(DS1302_REG_SEC)   & 0x7F;
@@ -202,10 +183,8 @@ static void DS1302_ReadRaw(uint8_t raw[7])
     raw[6] = DS1302_ReadReg(DS1302_REG_YEAR);
 }
 
-/**
-  * @brief 初始化 DS1302 用到的三个 GPIO
-  * @note  放在驱动内部初始化，CubeMX 重新生成代码也不会被冲掉
-  */
+// 配置三个 GPIO，驱动内部完成，不受 CubeMX 影响
+
 void DS1302_Init(void)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
@@ -232,11 +211,8 @@ void DS1302_Init(void)
     memset(s_last_raw, 0, sizeof(s_last_raw));
 }
 
-/**
-  * @brief 写单个寄存器
-  * @param addr 寄存器地址（0x80 / 0x82 ... 这种写地址）
-  * @param dat  要写入的原始值（BCD）
-  */
+// 写单个寄存器（addr 用 0x80 这类写地址，dat 为 BCD）
+
 void DS1302_WriteReg(uint8_t addr, uint8_t dat)
 {
     DS1302_DatOut();
@@ -253,10 +229,8 @@ void DS1302_WriteReg(uint8_t addr, uint8_t dat)
     delay_us(DS1302_T_CWH_US);
 }
 
-/**
-  * @brief 读单个寄存器
-  * @return 原始 BCD 值
-  */
+// 读单个寄存器，返回原始 BCD
+
 uint8_t DS1302_ReadReg(uint8_t addr)
 {
     uint8_t dat;
@@ -279,15 +253,8 @@ uint8_t DS1302_ReadReg(uint8_t addr)
     return dat;
 }
 
-/**
-  * @brief 读出完整时间（带撕裂读保护）
-  * @param time 输出用的时间结构体指针
-  * @return DS1302_OK / DS1302_ERR_UNSTABLE / DS1302_ERR_BAD_BCD
-  *
-  * @note 为什么要读两遍：7 个寄存器是逐个读的，整个读取要几百微秒。
-  *       如果正好跨过"59 秒 -> 00 秒、同时分 +1"，就会读到"分是新值、秒是旧值"的组合，
-  *       表现出来就是"分刚 +1 又退回去 -1"。读两遍、秒和分都一样才采用，就没这个问题。
-  */
+// 读完整时间。读两遍，秒和分一致才采用，避免跨进位时读到撕裂值
+
 uint8_t DS1302_GetTime(DS1302_Time_t *time)
 {
     uint8_t r1[7] = {0};
@@ -313,11 +280,8 @@ uint8_t DS1302_GetTime(DS1302_Time_t *time)
     return DS1302_ERR_UNSTABLE;
 }
 
-/**
-  * @brief 写入完整时间，并读回校验
-  * @param time 时间结构体（年份填 2000 ~ 2099）
-  * @return 0 = 写入并校验通过；1 = 校验失败（写不进去，多半是接线问题）
-  */
+// 写完整时间并读回校验，0 = 成功
+
 uint8_t DS1302_SetTime(const DS1302_Time_t *time)
 {
     uint8_t raw[7] = {0};
@@ -350,20 +314,15 @@ uint8_t DS1302_SetTime(const DS1302_Time_t *time)
     return 0;
 }
 
-/**
-  * @brief 判断时钟是否停振
-  * @return 1 = 停振（刚上电 / 换过电池 / 没装电池，时间不可信）；0 = 正常走时
-  */
+// 1 = 停振（刚上电或换过电池）
+
 uint8_t DS1302_IsHalted(void)
 {
     return (DS1302_ReadReg(DS1302_REG_SEC) & 0x80) ? 1 : 0;
 }
 
-/**
-  * @brief 取上一次成功读时间时用的原始字节（调试用）
-  * @param raw raw[0]=秒 raw[1]=分 raw[2]=时 raw[3]=日 raw[4]=月 raw[5]=星期 raw[6]=年
-  * @note  这份数据和 now_time 来自同一次读取，所以调试行和显示行永远对得上
-  */
+// 取上次读数的原始字节：秒 分 时 日 月 星期 年
+
 void DS1302_GetLastRaw(uint8_t raw[7])
 {
     if (raw == NULL) return;

@@ -1,19 +1,12 @@
 /**
   * @file Keypad4x4.c
-  * @brief 4×4 矩阵键盘驱动实现
-  * @author SleetGit
-  * @date 2026/12/02
-  *
-  * @note 引脚表写法参考 Balance_Car / calendar 工程的 keypad/button_port/botton_port.c；
-  *       扫描与消抖状态机参考 library/keypad/matrix/keypad.c。
+  * @brief 4×4 矩阵键盘：逐行扫描 + 消抖 + 事件队列
   */
 
 #include "Keypad4x4.h"
 
-/* ---------------- 引脚描述表 ----------------
- * 一行 / 一列一项，照 Balance_Car 的 KeyList[] 写法。
- * 引脚来自 CubeMX 生成的宏（main.h），改引脚只需要重新生成代码，这里不用动。
- */
+// 引脚描述表，取自 CubeMX 生成的宏
+
 typedef struct {
     GPIO_TypeDef *GPIOx;        // GPIO 组
     uint16_t      GPIO_Pin;     // 引脚号
@@ -35,8 +28,8 @@ static const Keypad_Pin_Typedef s_col[KEYPAD_COL_COUNT] = {
     { KEY_COL4_GPIO_Port, KEY_COL4_Pin },
 };
 
-/* 行空闲 = 高电平；被扫描到的那一行拉低。
- * 列有内部上拉，所以没按键时读到 1；按下时该列被行拉住，读到 0。 */
+// 行空闲为高，扫描时拉低；列有上拉，按下读到 0
+
 #define KEYPAD_ROW_IDLE_LEVEL     GPIO_PIN_SET
 #define KEYPAD_ROW_ACTIVE_LEVEL   GPIO_PIN_RESET
 
@@ -64,11 +57,8 @@ static void keypad_rows_idle(void)
     }
 }
 
-/**
-  * @brief 等列电平稳定
-  * @note  内部上拉约 30–50 kΩ，杜邦线加按键约几十 pF，RC 大概 2–5 µs；
-  *        这里空转约 5 µs（72 MHz 下 ~80 次循环）。只是微秒级，不占主循环。
-  */
+// 等列电平稳定，约 5 µs
+
 static void keypad_settle(void)
 {
     for (volatile uint32_t i = 0; i < 80u; i++) {
@@ -116,12 +106,8 @@ static void keypad_push(uint8_t key)
     s_q_head = next;
 }
 
-/**
-  * @brief 消抖状态机
-  * @note  原始结果连续 KEYPAD_DEBOUNCE_SCANS 次相同才算稳定；
-  *        稳定值从 0 变成某个键 → 记一次"新按下"并入队；
-  *        稳定值变回 0 → 松开。
-  */
+// 消抖：连续 N 次一致才算稳定，0→键 记一次按下
+
 static void keypad_debounce(uint8_t raw)
 {
     if (raw != s_raw_last) {
