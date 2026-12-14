@@ -1,8 +1,8 @@
-# fountain_demo —— 喷泉灯 + 实时时钟
+# STM32 喷泉灯与实时时钟
 
-**硬件**：STM32F103C8T6（Blue Pill）
-**工具链**：CLion + CMake + arm-none-eabi-gcc
-**配置**：STM32CubeMX（`fountain_demo.ioc`，FW_F1 V1.8.7）
+STM32F103C8T6 控制 WS2812 灯带和水泵，在 OLED 上显示时间、电压与光照状态。默认演示中，灯带每秒切换一次颜色，水泵运行 5 秒后停 5 秒，循环往复。
+
+[主程序](user_main/user_main.c) · [灯带驱动](WS2812/WS2812.c) · [水泵驱动](TB6612/) · [时钟驱动](DS1302/DS1302.c) · [PCB 与物料清单](PCB/) · [Keil 工程](MDK-ARM/fountain_demo.uvprojx)
 
 ## 1. 功能
 
@@ -78,10 +78,12 @@
 
 | 时机 | 内容 |
 |---|---|
-| 上电 | `=== fountain_demo ready ===` |
-| 每 1 秒 | `23:38:05 V=3.301V L=1 F=0` |
+| 上电 | `=== fountain_demo ready \| USART2 115200 8N1 \| PA2=TX PA3=RX ===` |
+| 每 500 ms | `23:38:05 V=3.301V L=1 F=0` |
 | 收到数据 | `RX(5): hello` |
 | 按键 | `KEY 7` |
+
+> 上报周期由 [TIM4 回调](user_main/user_main.c) 中的 `TIM4_tick_ms % 500` 决定。当前代码定义了 `UART_REPORT_MS`，但没有用它设置周期。
 
 ### 键值
 
@@ -103,7 +105,7 @@
 | `PUMP_CYCLE_DEMO` | user_main.c | `1` | 1 = 水泵 5s 转 / 5s 停 |
 | `PUMP_CYCLE_DUTY` | user_main.c | `100` | 转速 % |
 | `WS2812_BRIGHTNESS` | user_main.c | `64` | 灯带亮度 0–255 |
-| `UART_REPORT_MS` | user_main.c | `1000` | 串口上报周期 ms |
+| `PUMP_ON_MS` / `PUMP_OFF_MS` | user_main.c | `5000` / `5000` | 水泵运行与停止时长（ms） |
 | `DS1302_HALF_US` | DS1302.c | `10` | 位操作半周期 µs |
 | `KEYPAD_DEBOUNCE_SCANS` | Keypad4x4.h | `2` | 消抖次数（×10 ms） |
 
@@ -112,7 +114,7 @@
 ```
 fountain_demo/
 ├─ Core/            CubeMX 生成（只在 USER CODE 段内改）
-├─ user_main/       主逻辑：初始化、run() 任务槽、显示绘制、TIM4 回调
+├─ user_main/       主逻辑：初始化、run() 主循环、显示绘制、TIM4 回调
 ├─ DS1302/          实时时钟驱动
 ├─ TB6612/          水泵电机驱动
 ├─ WS2812/          PWM + DMA 时序合成
@@ -120,10 +122,11 @@ fountain_demo/
 ├─ BT_uart/         串口收发（DMA + 空闲中断）
 ├─ Keypad4x4/       矩阵键盘扫描
 ├─ delay/           SysTick 延时
+├─ PCB/             电路板工程和物料清单
 └─ fountain_demo.ioc
 ```
 
-`run()` 是 6 个任务槽轮询，每轮处理一个：RTC/灯带、OLED/水泵、串口上报、键盘扫描、键盘事件、串口接收。
+`run()` 在每轮循环中依次检查各个定时标志。同一轮可以处理多个到期任务，随后读取按键事件和串口数据。
 
 ## 6. 关键参数
 
@@ -148,7 +151,7 @@ fountain_demo/
 
 ## 8. 构建与烧录
 
-工程同时支持 **Keil MDK** 和 **CLion + CMake** 两套环境，源码共用。
+[CubeMX 配置](fountain_demo.ioc) 对应 STM32F103C8T6。工程同时支持 **Keil MDK** 和 **CLion + CMake** 两套环境，源码共用。
 
 ### 8.1 Keil MDK（AC6）
 
@@ -159,6 +162,8 @@ fountain_demo/
 - 头文件路径已加：`delay / user_main / OLED/Inc / OLED/Src / WS2812 / DS1302 / TB6612 / BT_uart / Keypad4x4`
 
 ### 8.2 CLion + CMake（GCC）
+
+按 [CMakeLists.txt](CMakeLists.txt) 的要求，使用 CMake 4.4 或更高版本，并将 Arm GNU 工具链加入 PATH。
 
 ```powershell
 cd fountain_demo
